@@ -173,6 +173,16 @@ def test_an_opus_v11_request_differs_from_sonnet_only_in_the_model():
         assert opus == sonnet
 
 
+def test_a_fable_v11_request_differs_from_opus_only_in_the_model():
+    # 0.17.0: Fable blind reuses the 0.16.0 Opus blind setup, changing only the model.
+    st, ctx, look, env, v11 = _obs(version=11)
+    for cache in (False, True):
+        fable = build_request(v11, env.config, BUILDINGS, "fable", prompt_version=11, prompt_cache=cache)
+        opus = build_request(v11, env.config, BUILDINGS, "opus", prompt_version=11, prompt_cache=cache)
+        assert fable.pop("model") == "claude-fable-5-2" and opus.pop("model") == "claude-opus-5-5"
+        assert fable == opus
+
+
 def test_v11_system_prompt_is_long_enough_to_cache():
     # Sonnet 5.5 and Haiku 5.5 cache a prefix of 512 tokens or more. Plain English runs about 4 characters a
     # token, so this is about 720 tokens before the reply schema; the smoke test reads the cache hits.
