@@ -12,7 +12,9 @@ means the shadow strategy. There is no deviation_reason, so no hour is rejected 
 every departure has no reason. Agreement is the share of building-hours whose action is within the
 0.10.0 tolerances of the shadow strategy, per device and with all three devices at once, over the
 building-hours whose reply parsed (null counts as baseline_action; an end_trim counts as a cooling
-disagreement). It is the measure the 0.14.0 acceptance rule's readings use.
+disagreement). It is the measure the 0.14.0 acceptance rule's readings use. Trim starts (0.17.0) are
+the building-hours where the reference starts a cooling trim, and the share of them where the model
+trimmed too: the measure of the 0.17.0 trim reading.
 
 Deviations. Every hour, building and device of the recorded reply is compared with the suggestion the
 model saw (the version 9 strategy's action, shown in the observation), with the 0.10.0 tolerances
@@ -168,6 +170,33 @@ def agreement(run_dir: Path) -> dict:
             agree["all"] += all(ok.values())
     share = {k: (agree[k] / total if total else None) for k in (*DEVICE_KEYS, "all")}
     return {"building_hours": total, "unusable_building_hours": unusable, "agree": dict(agree), "share": share}
+
+
+def trim_starts(run_dir: Path) -> dict:
+    """The cooling trims the reference starts (0.17.0): building-hours where the reference's cooling is more
+    than COOLING_TOL below baseline_action while the room's trim state is off, and how many of them the
+    model also trimmed (its cooling more than COOLING_TOL below baseline_action, null counting as
+    baseline_action, with no end_trim). trim_not_started is the rest. Hours with no usable reply are left
+    out, as in deviations()."""
+    starts = trimmed = 0
+    for rec in load_jsonl(run_dir / "calls.jsonl"):
+        reply = _reply_of(rec)
+        if reply is None:
+            continue
+        obs = observation_from_request(rec["request"])
+        ref = suggestion_of(obs)
+        for b, s in obs["buildings"].items():
+            base = s["baseline_action"]["cooling"]
+            if base is None or s["trim"]["state"] != "off":
+                continue
+            sc = base if ref[b].get("cooling") is None else float(ref[b]["cooling"])
+            if sc >= base - COOLING_TOL:
+                continue
+            starts += 1
+            mc = base if reply[b].get("cooling") is None else float(reply[b]["cooling"])
+            trimmed += mc < base - COOLING_TOL and not reply[b].get("end_trim")
+    return {"strategy_starts": starts, "model_trimmed": trimmed, "not_started": starts - trimmed,
+            "share": trimmed / starts if starts else None}
 
 
 def classify_v10(obs: dict, reply: dict) -> list[tuple[str, str]]:
@@ -464,6 +493,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"shadow_strategy matches the strategy on every recorded observation ({shadow_hours} hours)")
     print(f"agreement over {agr['building_hours']} building-hours ({agr['unusable_building_hours']} unusable left out): "
           + ", ".join(f"{k} {100 * v:.1f}%" for k, v in agr["share"].items() if v is not None))
+    ts = trim_starts(args.run_dir)
+    rep["trim_starts"] = ts
+    if ts["strategy_starts"]:
+        print(f"trim starts: the reference starts {ts['strategy_starts']} trims, the model trimmed in "
+              f"{ts['model_trimmed']} ({100 * ts['share']:.1f}%), not started {ts['not_started']}")
     if args.out:
         args.out.write_text(json.dumps({"rows": rows, "report": rep}, indent=2), encoding="utf-8")
         print(f"written to {args.out}")

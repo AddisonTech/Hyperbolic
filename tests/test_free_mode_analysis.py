@@ -149,6 +149,30 @@ def test_blind_agreement_leaves_out_unusable_replies_and_counts_end_trim(tmp_pat
     assert fm.deviations(run) and fm.check_shadow(run) == 12
 
 
+def test_trim_starts_count_the_trims_the_shadow_starts(monkeypatch):
+    # 0.17.0: a trim start is a building-hour whose trim state is off and whose reference cooling is more than
+    # 0.002 below baseline_action; the model trimmed it if its own cooling is too (null is baseline_action),
+    # with no end_trim. Hours with no usable reply are left out.
+    def room(state, ref):
+        return {"baseline_action": {"cooling": 0.5}, "trim": {"state": state}, "ref": ref}
+
+    hours = [
+        ({"A": room("off", 0.40), "B": room("off", 0.499)}, {"A": {"cooling": 0.45}, "B": {"cooling": 0.40}}),
+        ({"A": room("off", 0.40), "B": room("held", 0.40)}, {"A": {"cooling": None}, "B": {"cooling": 0.40}}),
+        ({"A": room("off", 0.40), "B": room("off", 0.40)},
+         {"A": {"cooling": 0.40, "end_trim": "room is fine"}, "B": {"cooling": 0.4985}}),
+        ({"A": room("off", 0.40), "B": room("off", 0.40)}, None),
+    ]
+    monkeypatch.setattr(fm, "load_jsonl", lambda path: [{"i": i, "request": i} for i in range(len(hours))])
+    monkeypatch.setattr(fm, "_reply_of", lambda rec: hours[rec["i"]][1])
+    monkeypatch.setattr(fm, "observation_from_request", lambda req: {"buildings": hours[req][0]})
+    monkeypatch.setattr(fm, "suggestion_of", lambda obs: {b: {"cooling": r["ref"]} for b, r in obs["buildings"].items()})
+    got = fm.trim_starts(Path("unused"))
+    # starts: hour 0 A (B's 0.499 is within 0.002), hour 1 A (B is held), hour 2 A and B; hour 3 has no reply
+    # trimmed: hour 0 A only (hour 1 A is null, hour 2 A ends the trim, hour 2 B is within 0.002)
+    assert got == {"strategy_starts": 4, "model_trimmed": 1, "not_started": 3, "share": 0.25}
+
+
 def test_a_changed_shadow_log_is_caught(tmp_path):
     run = _blind_fake_run(tmp_path, ScriptedSupervisor("sonnet"), hours=12)
     lines = (run / "steps.jsonl").read_text(encoding="utf-8").splitlines()

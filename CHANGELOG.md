@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.17.0 (unreleased)
+## 0.17.0 (2026-11-26)
 
 Question: does the top model find the engineering on its own where Opus could not? Fable (`claude-fable-5-2`) in blind mode, prompt version 11 with no strategy given, on tuning July (`tuning-07`), the month of the 0.14.0 and 0.16.0 blind runs. Everything but the model is the 0.16.0 Opus setup, from its manifests: prompt version 11, the same envelope, effort low, 2,000 max tokens, prompt caching on, all 743 hours, run with `hyperbolic run --month tuning-07 --prompt-version 11`. The dataset's seed is in its schema (`random_seed` 2023, the schema pinned by sha256), not in a run flag. No server side refusal fallback is sent: a fallback would answer some hours with another model, so a declined hour stays a fallback hour, as in every earlier run. The v9 strategy, the envelope and every tuned number are unchanged. Nothing runs on the holdout.
 
@@ -20,6 +20,105 @@ Question: does the top model find the engineering on its own where Opus could no
 The attribution's `trim_not_started` class and its dollar worth are reported beside it, as in 0.16.0. Neither decides the cost reading.
 
 **Spend: a hard stop at $50.00 for this release, enforced in code,** counting the test call. First a cost check: the first 3 days (71 hours, the tool's length for 3 days) of tuning July with prompt caching on, with its budget at $5.00 (a check that reaches $5.00 projects past $44.00 anyway). If the full month projected from it (its cost / 71 x 743) is over $44.00, the month does not run and no reading is given. Otherwise the month runs with its budget set to $50.00 minus the test call and the cost check, so the three together cannot pass $50.00. The runner checks every call's worst case (the full request priced as uncached input, the cached prefix as a cache write, and the full 2,000 output tokens) against what is left before making it; once a call could pass the budget, no further call is made and every remaining hour keeps the baseline action. A month that reaches the stop is reported with its numbers as stopped by the budget, and no reading is given. Fable's rates (platform.claude.com pricing, checked 2026-11-26), per million tokens: $8.00 input, $10.00 for a 5 minute cache write, $0.20 for a cache read and $40.00 for output.
+
+**Order of work, in git and the run records** (2026-11-26, EST):
+- **5792a84 (16:53:57):** the readings above.
+- **da99450 (17:00:02):** Fable 5.2 in the model table and its tests.
+- **The cost check:** started at 17:00:34, 32 seconds after the last commit, and finished at 17:02:48. **The month:** started at 17:03:19 and finished at 17:28:18.
+- **After the month,** with no model calls: the trim start measure added to `scripts/analyze_free_mode.py` (it gives the same 68 of 505 for Opus as the count written above), the attribution, the KPI table and this close.
+
+**Runs, both on tuning July, Fable (`claude-fable-5-2`), prompt version 11, effort low, 2,000 max tokens, prompt caching on:**
+
+| Run folder | Hours | Calls | Fallback hours | Clamped hours | Budget | Cost |
+|---|---|---|---|---|---|---|
+| `runs/v11fable/citylearn_challenge_2023_phase_2_online_evaluation_1_month_07_agent_citylearn_20261126T220019Z` (cost check) | 71 | 71 | 0 | 1 | $5.00 | $1.851920 |
+| `runs/v11fable/citylearn_challenge_2023_phase_2_online_evaluation_1_month_07_agent_citylearn_20261126T220307Z` (the month) | 743 | 743 | 0 | 23 | $48.147776 | $19.303014 |
+
+**Cost check:** $1.851920 for 71 hours puts the month at $19.3800 ($1.851920 / 71 x 743), under $44.00, so the month ran, with its budget set to $50.00 minus the test call ($0.000304) and the cost check. It cost $19.303014 and never reached the stop (no hour skipped for budget). Every reply in both runs ended on `end_turn`; the longest used 193 of the 2,000 output tokens.
+
+**Result: No better than Opus.** Fable blind's `cost_total` is 0.955448 (4.46 percent saved), 0.016100 above Opus blind's 0.939348 and 0.009651 above Sonnet blind's 0.945797: it closes none of the gap to v9 scripted (0.919906), minus 37.3 percent of it. Finding the engineering needed 0.922495 or lower, and beating Opus needed under 0.939348. Of the blind runs it is ahead of Haiku blind (0.992758) only.
+
+**It saved less money and flattened the load far more.** Fable has the best ramping, daily peak, all-time peak and load factor of any run on this month, the v9 strategy included: ramping 0.651417 (v9 scripted 0.968052, Opus blind 0.918411), daily peak 0.764788 (0.885031, 0.839006), all-time peak 0.717929 (0.844480, 0.851416) and load factor 0.825077 (0.951823, 0.906036). Its discomfort, 0.007607, is near v9 scripted's 0.007295 and well under Opus blind's 0.012564. It paid for that in grid import and money: electricity 1.004916 and emissions 1.004998, both above the baseline. Its replies say so in words, hour after hour: "discharge batteries moderately to limit ramp from last hour, save some for next top-price hour", "small battery top-up to fill the dip without raising ramp". The reading is decided by cost alone, as pre-registered, and that is what it says.
+
+**The cooling trims: Partly, by the rule, and only just.** The shadow strategy started 447 trims in Fable's month and Fable trimmed in 68 of them (15.2 percent), above Opus's 68 of 505 (13.5 percent) and under the 50 percent for started. It is the same count of trims Opus made, on fewer starts (the rooms differ by run). `trim_not_started` is still its dearest cooling class: 379 building-hours, +$1.19 (Opus 437, +$1.43).
+
+**Agreement with the v9 rules** (`shadow_strategy`, the same state every hour; 2,229 building-hours per run, no unusable replies in any):
+
+| Device | Fable v11 | Opus v11 (0.16.0) | Sonnet v11 (0.14.0) | Haiku v11 (0.14.0) |
+|---|---|---|---|---|
+| cooling (within 0.002) | 72.5% (1,616) | 70.3% (1,568) | 68.9% (1,535) | 64.3% (1,433) |
+| dhw (within 0.005) | 86.8% (1,935) | 92.6% (2,064) | 97.3% (2,168) | 98.9% (2,204) |
+| battery (within 0.005) | 25.0% (558) | 54.3% (1,210) | 54.8% (1,222) | 59.0% (1,314) |
+| all three at once | 16.2% (360) | 38.1% (849) | 37.8% (842) | 38.3% (854) |
+| trim starts trimmed | 15.2% (68 of 447) | 13.5% (68 of 505) | 4.6% (28 of 613) | 0.5% (4 of 744) |
+
+Fable agrees with the strategy's cooling more often than any blind run and with its battery least: it ran the battery its own way.
+
+**Every KPI on tuning July** (`hyperbolic months`, numpy 1.26.4; v9 scripted is not a model result; every column but Fable's equals its 0.16.0 value):
+
+| CityLearn KPI (district) | baseline | **Fable blind (v11)** | Opus blind (v11, 0.16.0) | Sonnet blind (v11, 0.14.0) | Haiku blind (v11, 0.14.0) | Haiku rules in words (v12, 0.15.0) | Haiku rules computed in code (v9, 0.15.0) | Sonnet free to override (v10, 0.13.0) | v9 scripted |
+|---|---|---|---|---|---|---|---|---|---|
+| cost_total | 1.000000 | **0.955448** | 0.939348 | 0.945797 | 0.992758 | 0.927926 | 0.919662 | 0.920084 | 0.919906 |
+| carbon_emissions_total | 1.000000 | **1.004998** | 0.999129 | 1.012447 | 1.014709 | 0.976172 | 0.970061 | 0.970509 | 0.970308 |
+| electricity_consumption_total | 1.000000 | **1.004916** | 0.997652 | 1.010680 | 1.014323 | 0.975429 | 0.971466 | 0.971906 | 0.971704 |
+| discomfort_proportion | 0.064481 | **0.007607** | 0.012564 | 0.020628 | 0.062652 | 0.006910 | 0.007295 | 0.007752 | 0.007295 |
+| too cool (discomfort_cold_proportion) | 0.061374 | **0.006620** | 0.012107 | 0.018581 | 0.059545 | 0.004333 | 0.005705 | 0.006162 | 0.005705 |
+| too warm (discomfort_hot_proportion) | 0.003107 | **0.000987** | 0.000457 | 0.002047 | 0.003107 | 0.002577 | 0.001590 | 0.001590 | 0.001590 |
+| ramping_average | 1.000000 | **0.651417** | 0.918411 | 1.082070 | 1.039499 | 1.031187 | 0.968514 | 0.968498 | 0.968052 |
+| daily_peak_average | 1.000000 | **0.764788** | 0.839006 | 0.959816 | 0.975590 | 0.916517 | 0.886178 | 0.885031 | 0.885031 |
+| all_time_peak_average | 1.000000 | **0.717929** | 0.851416 | 1.000024 | 1.000024 | 0.887329 | 0.844480 | 0.844480 | 0.844480 |
+| daily_one_minus_load_factor_average | 1.000000 | **0.825077** | 0.906036 | 0.980215 | 0.976418 | 0.971457 | 0.953279 | 0.951609 | 0.951823 |
+| power_outage_normalized_unserved_energy_total | 0.000000 | **0.000000** | 0.000000 | 0.000000 | 0.000000 | 0.000000 | 0.000000 | 0.000000 | 0.000000 |
+| cost saved (1 minus cost_total) | 0.00% | **4.46%** | 6.07% | 5.42% | 0.72% | 7.21% | 8.03% | 7.99% | 8.01% |
+| clamped hours | 0 | 23 | 45 | 38 | 63 | 83 | 10 | 10 | 10 |
+| fallback hours | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 |
+| model cost | none | $19.303014 | $9.909350 | $4.8587 | $0.2698 | $0.3739 | $0.3529 | $5.3566 | none |
+
+- **Fable blind against v9 scripted:** behind on cost (+0.035542), emissions (+0.034690), grid import (+0.033212), discomfort (+0.000312) and too cool (+0.000915). **Ahead on ramping, the daily peak, the all-time peak, load factor and too warm (0.000987 against 0.001590).** Level on unserved energy (no outage on this month).
+- **Fable blind against Opus blind:** behind on cost (+0.016100), emissions (+0.005869), grid import (+0.007264) and too warm (0.000987 against 0.000457); ahead on discomfort, too cool, ramping, both peaks and load factor.
+- **Fable blind against Sonnet blind:** behind on cost (+0.009651); ahead on every other KPI, level on unserved energy.
+- **Fable blind against the baseline:** ahead on cost, discomfort, ramping, both peaks and load factor; behind on emissions (1.004998) and grid import (1.004916).
+- **No reply fell back**; 23 hours were clamped (Opus blind 45, v9 scripted 10).
+
+**Attribution** (`scripts/analyze_free_mode.py`, numpy 1.26.4). Each departure from the shadow strategy is sorted into the 0.13.0 classes, put back to the strategy's action and the month resimulated with zero model calls. + means the departures made it worse. The control replay reproduces the run's KPIs exactly, putting every departure back reproduces v9 scripted exactly ($75.8602 and 1,038.712 kg), and the logged `shadow_strategy` matches the strategy worked out again on every recorded observation, all 743 hours. (The script's process pool printed a `WinError 6` traceback from idle workers as it shut down, as in 0.15.0; every replay had already returned, and the report is complete.)
+
+| Departures from the shadow strategy (building-hours, hours) | $ | kg CO2 | cost | emissions | discomfort | ramping | daily peak | all-time peak |
+|---|---|---|---|---|---|---|---|---|
+| `precool`: cooled above the strategy before the day's top-price hours (107, 67) | +0.48 | +7.17 | +0.0066 | +0.0076 | -0.0001 | +0.0015 | +0.0012 | +0.0000 |
+| `trim_not_started`: no trim in an occupied, overcooled room where the strategy trims (379, 336) | +1.19 | +16.49 | +0.0126 | +0.0135 | +0.0048 | -0.0100 | +0.0019 | -0.0020 |
+| `trim_shallower`: a shallower trim than the strategy's (41, 39) | +0.15 | +1.41 | +0.0016 | +0.0011 | +0.0009 | -0.0003 | +0.0000 | +0.0000 |
+| `trim_deeper`: a deeper trim than the strategy's (60, 50) | -0.33 | -3.06 | -0.0034 | -0.0025 | -0.0052 | -0.0002 | -0.0058 | -0.0130 |
+| `trim_unwanted`: a trim where the strategy has none (6, 6) | -0.04 | -0.42 | -0.0004 | -0.0003 | +0.0000 | -0.0006 | +0.0000 | +0.0000 |
+| `trim_ended_early`: ended a held trim early with end_trim (5, 5) | +0.04 | +0.57 | +0.0004 | +0.0005 | +0.0001 | -0.0009 | +0.0000 | +0.0000 |
+| `extra_cooling`: cooled above the strategy at any other time (5, 5) | +0.01 | +0.10 | +0.0002 | +0.0001 | +0.0000 | -0.0003 | +0.0000 | +0.0000 |
+| `warm_skipped`: less than the strategy's extra cooling in a warm room (16, 16) | -0.00 | -0.07 | -0.0001 | -0.0001 | +0.0010 | -0.0002 | -0.0003 | -0.0013 |
+| `top_discharge_short`: discharged less than the strategy in a top-price hour (155, 56) | +1.00 | +0.44 | +0.0140 | +0.0006 | +0.0000 | -0.0519 | -0.0164 | -0.0049 |
+| `top_discharge_over`: discharged more than the strategy in a top-price hour (30, 17) | -0.02 | +0.46 | -0.0003 | +0.0004 | +0.0000 | -0.0090 | -0.0100 | +0.0000 |
+| `shave_skipped`: skipped or cut a peak-shaving discharge (96, 44) | -0.00 | +0.95 | -0.0002 | +0.0009 | +0.0000 | -0.0111 | -0.0013 | -0.0602 |
+| `charge_skipped`: charged less than the strategy in a charging hour (361, 151) | +0.01 | +1.08 | +0.0001 | +0.0011 | +0.0000 | -0.0645 | -0.0162 | +0.0000 |
+| `charge_over`: charged more than the strategy in a charging hour (48, 30) | -0.08 | +0.66 | -0.0012 | +0.0006 | +0.0000 | -0.0126 | -0.0030 | -0.0008 |
+| `charge_off_plan`: charged when the strategy holds or only stores solar (740, 266) | +0.09 | +9.02 | +0.0018 | +0.0090 | +0.0000 | -0.1633 | -0.0872 | -0.0914 |
+| `discharge_off_plan`: discharged when the strategy does not (246, 113) | +0.24 | +3.44 | +0.0035 | +0.0039 | +0.0000 | -0.0797 | -0.0274 | +0.0000 |
+| `dhw_used`: used the hot water tank (the strategy leaves it at 0) (294, 132) | +0.42 | +10.04 | +0.0054 | +0.0097 | +0.0000 | -0.0283 | -0.0138 | -0.0477 |
+| `small`: differed from the strategy by less than the 0.10.0 class tolerances (979, 300) | -0.00 | -0.05 | -0.0000 | -0.0001 | +0.0000 | +0.0005 | +0.0005 | -0.0002 |
+| **Every departure** | +2.71 | +36.20 | +0.0355 | +0.0347 | +0.0003 | -0.3166 | -0.1202 | -0.1266 |
+
+- **What lost money:** trims not started (+$1.19, and +0.0048 discomfort), short top-price discharges (+$1.00), pre-cooling (+$0.48, +7.17 kg), the hot water tank (+$0.42, +10.04 kg), off-plan discharges (+$0.24), shallower trims (+$0.15), off-plan grid charging (+$0.09, +9.02 kg) and four classes at $0.04 or less.
+- **What made money:** deeper trims (-$0.33, and -0.0052 discomfort and -0.0130 all-time peak), extra charging (-$0.08), unwanted trims (-$0.04) and more top-price discharge (-$0.02).
+- **Where Fable beat the strategy:** on ramping (-0.3166 together), the daily peak (-0.1202), the all-time peak (-0.1266) and load factor (-0.1267), nearly all from the battery and tank: off-plan charging alone gives -0.1633 ramping, -0.0872 daily peak and -0.0914 all-time peak, then off-plan discharges, less charging, short top-price discharges, skipped shaves (-0.0602 all-time peak) and the tank (-0.0477).
+- **The classes do not add up to the whole.** They sum to +$3.14 while every departure together costs +$2.71: each class is measured with all its other departures in place.
+- **In dollars over the month** (CityLearn's hourly cost summed over the buildings): v9 scripted $75.86 and 1,038.7 kg, Opus blind $77.44 and 1,070.2 kg, Fable blind $78.57 and 1,074.9 kg.
+
+**Spend: $21.1552 ($21.155238) of the $50.00 hard stop**, the test call $0.000304, the cost check $1.851920 and the month $19.303014. Per call in the month, Fable averaged 2,354 uncached input tokens, 2,144 cached and 168 output (cache hit rate 47.7 percent, no cache writes: the cost check's entry was still warm). Both runs replay every hour with 0 API calls (71 and 743).
+
+Changes:
+
+- **Fable 5.2 in the model table** (`--model fable`): `claude-fable-5-2` at $8.00 per million input tokens, $10.00 for a 5 minute cache write, $0.20 for a cache read and $40.00 for output. Tests: the rates, and a Fable version 11 request equal to Opus's but for the model id, with and without caching.
+- **Trim starts in `scripts/analyze_free_mode.py`:** `trim_starts()`, printed and written with the report, the measure of the trim reading above, with a test.
+- **Unchanged:** the envelope, the v9 strategy, every tuned number, every prompt version and the numpy pin. The published viewer stays on the 0.15.0 Haiku v9 run; only its footer's version, which `tests/test_viewer.py` keeps equal to the package version, now says 0.17.0. Nothing ran on the holdout.
+- **README.md:** the Fable blind row beside the tuning July ladder, its spend, and 0.17.0 in the pre-registered rules and the one-month limit. The chart is unchanged.
+
+Version 0.17.0 (`pyproject.toml`, `hyperbolic/__init__.py`, `docs/assets/version.js`, README.md badge).
 
 ## 0.16.0 (2026-11-15)
 
