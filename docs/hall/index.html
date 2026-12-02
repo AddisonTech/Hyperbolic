@@ -88,7 +88,8 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
 #rlog li.on small{color:var(--cold)}#rlog li.clamp small{color:var(--warn)}
 #rlog li:first-child{color:var(--ink)}
 .note{color:var(--dim);font-size:12.5px;margin-top:14px}
-.note a,.runline a,.honest a{color:var(--cold)}
+.limit{margin:6px 0 0;font-size:12px;color:var(--dim)}
+.note a,.runline a,.honest a,.limit a{color:var(--cold)}
 .err{position:absolute;inset:0;z-index:2;display:none;place-items:center;text-align:center;padding:24px;color:var(--dim)}
 @media(max-width:760px){
 .stage{height:auto;min-height:0}
@@ -130,6 +131,7 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
       <button id="mReplay" class="full" aria-pressed="false">Replay a real run</button>
     </div>
     <p class="honest">Replay shows real decisions and savings from a recorded Hyperbolic run: Claude making the hourly calls on batteries, hot water tanks and cooling for three buildings in the CityLearn simulator. The hall, rack temperatures and chillers are an illustrative scene; no run value drives them.</p>
+    <p class="limit">This replay is a single run on one tuning month (CityLearn tuning July); run-to-run spread was not measured. <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">Honest limits</a>.</p>
     <p class="status" id="replayStatus" role="status"></p>
 
     <div id="replayBox" hidden>

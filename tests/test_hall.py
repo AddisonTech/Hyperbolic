@@ -87,6 +87,8 @@ def test_hall_page_is_honest_and_safe():
     assert 'id="mReplay"' in html and ">Replay a real run<" in html
     assert "The hall, rack temperatures and chillers are an illustrative scene; no run value drives them." in html
     assert "built-in rule set stays in control" in html  # what it says when the file does not load
+    assert "a single run on one tuning month" in html
+    assert '<a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">' in html
     assert not re.search(r"\.innerHTML\s*=", html) and "insertAdjacentHTML" not in html
     assert chr(0x2014) not in html and chr(0x2013) not in html
 
