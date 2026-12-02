@@ -1,0 +1,118 @@
+{
+  "hours": 744,
+  "complete": true,
+  "model": {
+    "hours": 744,
+    "it_kwh": 865881.189,
+    "cooling_kwh": 339665.286,
+    "total_kwh": 1205546.475,
+    "pue": 1.39228,
+    "hours_over_limit": 8.0,
+    "max_inlet_c": 78.786
+  },
+  "baseline": {
+    "hours": 744,
+    "it_kwh": 769359.838,
+    "cooling_kwh": 320241.087,
+    "total_kwh": 1089600.925,
+    "pue": 1.41624,
+    "hours_over_limit": 3.5,
+    "max_inlet_c": 47.148
+  },
+  "change": {
+    "it_kwh": {
+      "kwh": 96521.351,
+      "percent": 12.546
+    },
+    "cooling_kwh": {
+      "kwh": 19424.199,
+      "percent": 6.065
+    },
+    "total_kwh": {
+      "kwh": 115945.55,
+      "percent": 10.641
+    }
+  },
+  "faults": [
+    {
+      "id": "trip_1",
+      "label": "CH-1 trips on the busiest afternoon; the standby starts after 30 minutes",
+      "model": {
+        "id": "trip_1",
+        "peak_inlet_c": 31.4311,
+        "hours_over_limit": 0.5,
+        "recovery_h": 0.0,
+        "total_kwh": 8560.279
+      },
+      "baseline": {
+        "id": "trip_1",
+        "peak_inlet_c": 26.6831,
+        "hours_over_limit": 0.0,
+        "recovery_h": 0.0,
+        "total_kwh": 7953.549
+      },
+      "fault_reading": "worse"
+    },
+    {
+      "id": "hot_weather",
+      "label": "Hot stretch: outdoor dry bulb and wet bulb 6 C above the weather file",
+      "model": {
+        "id": "hot_weather",
+        "peak_inlet_c": 78.7861,
+        "hours_over_limit": 7.5,
+        "recovery_h": 0.0,
+        "total_kwh": 121250.758
+      },
+      "baseline": {
+        "id": "hot_weather",
+        "peak_inlet_c": 47.1485,
+        "hours_over_limit": 3.5,
+        "recovery_h": 0.0,
+        "total_kwh": 108626.06
+      },
+      "fault_reading": "worse"
+    },
+    {
+      "id": "trip_2",
+      "label": "CH-2 trips in the hot stretch and the standby fails to start",
+      "model": {
+        "id": "trip_2",
+        "peak_inlet_c": 78.7861,
+        "hours_over_limit": 7.5,
+        "recovery_h": 3.75,
+        "total_kwh": 8826.114
+      },
+      "baseline": {
+        "id": "trip_2",
+        "peak_inlet_c": 47.1485,
+        "hours_over_limit": 3.5,
+        "recovery_h": 1.5,
+        "total_kwh": 7986.289
+      },
+      "fault_reading": "worse"
+    },
+    {
+      "id": "load_spike",
+      "label": "IT load spike: utilization 0.30 higher on every rack",
+      "model": {
+        "id": "load_spike",
+        "peak_inlet_c": 26.9,
+        "hours_over_limit": 0.0,
+        "recovery_h": 0.0,
+        "total_kwh": 15076.474
+      },
+      "baseline": {
+        "id": "load_spike",
+        "peak_inlet_c": 23.3,
+        "hours_over_limit": 0.0,
+        "recovery_h": 0.0,
+        "total_kwh": 14530.644
+      },
+      "fault_reading": "worse"
+    }
+  ],
+  "model_cost_usd": 2.988958,
+  "energy_reading": "used more",
+  "limit_reading": "worse",
+  "reading": "lost to the baseline"
+}
