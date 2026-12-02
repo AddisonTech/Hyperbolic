@@ -1,4 +1,4 @@
-"""Command line: hyperbolic baseline | run | replay | compare | months | serve."""
+"""Command line: hyperbolic baseline | run | replay | compare | months | serve | hall."""
 
 from __future__ import annotations
 
@@ -333,6 +333,10 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--docs", type=Path, default=Path("docs"), help="the viewer folder; Publish writes its data/")
     sv.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
     sv.set_defaults(func=cmd_serve)
+
+    from .hall_cli import add_hall_parser
+
+    add_hall_parser(sub)
     return p
 
 

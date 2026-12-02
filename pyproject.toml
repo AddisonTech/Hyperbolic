@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hyperbolic"
 version = "0.17.1"
-description = "Supervisory control for CityLearn district simulations, behind a deterministic safety envelope."
+description = "Supervisory control for CityLearn district and SustainDC data hall simulations, behind a deterministic safety envelope."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "AddisonTech" }]
@@ -27,6 +27,9 @@ dependencies = [
     "simplejson",
     "platformdirs",
     "requests",
+    # The data hall testbed (hyperbolic.hall_sim) runs SustainDC, pinned to one commit and fetched by
+    # `hyperbolic hall fetch` (hyperbolic/sustaindc.py); its weather manager imports PsychroLib.
+    "PsychroLib==2.5.0",
 ]
 
 [project.optional-dependencies]

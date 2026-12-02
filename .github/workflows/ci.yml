@@ -28,11 +28,14 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install --no-deps CityLearn==3.0.2
           python -m pip install -e ".[dev]"
-      - name: Tests (offline, CityLearn on the shipped dataset, no API key)
+      - name: Fetch SustainDC at its pinned commit (hashes checked)
+        run: python -m hyperbolic hall fetch
+      - name: Tests (offline, CityLearn on the shipped dataset, SustainDC from the pinned files, no API key)
         env:
           HYPERBOLIC_ANTHROPIC_KEY: ""
           TRIAGE_ANTHROPIC_KEY: ""
           CITYLEARN_OFFLINE: "1"
+          HYPERBOLIC_REQUIRE_SUSTAINDC: "1"
         run: python -m pytest -q
       - name: Repository rules
         run: python scripts/check_repo.py
