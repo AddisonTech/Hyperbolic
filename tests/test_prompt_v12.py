@@ -223,7 +223,9 @@ def test_recorded_fixture_runs_still_replay(name):
 # Every recorded agent run on disk (runs/ is not in git, so CI skips these): the live, smoke and rule runs,
 # the 0.13.0 and 0.14.0 runs, and the 0.15.0 runs once they exist. Replay reads the recorded files and makes
 # no model or simulator call.
-RECORDED = sorted(p.parent for p in (ROOT / "runs").rglob("calls.jsonl")) if (ROOT / "runs").is_dir() else []
+# Data hall runs (runs/datahall) replay with `hyperbolic hall replay` and are tested in test_datahall.py.
+RECORDED = sorted(p.parent for p in (ROOT / "runs").rglob("calls.jsonl")
+                  if "datahall" not in p.relative_to(ROOT / "runs").parts) if (ROOT / "runs").is_dir() else []
 
 
 @pytest.mark.skipif(not RECORDED, reason="no recorded runs on disk")

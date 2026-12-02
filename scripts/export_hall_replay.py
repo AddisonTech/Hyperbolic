@@ -8,6 +8,13 @@ same month. Every number is read from the run folders; nothing is typed in by ha
     .venv\\Scripts\\python scripts\\export_hall_replay.py
     .venv\\Scripts\\python scripts\\export_hall_replay.py --check   # fail if the committed file differs
 
+With --datahall it writes the second replay file, docs/hall/datahall.json, from the 0.18.0 data
+hall run (SustainDC, docs/DATAHALL.md) and its fixed setpoint baseline, both committed in
+results/datahall/; see build_datahall.
+
+    .venv\\Scripts\\python scripts\\export_hall_replay.py --datahall
+    .venv\\Scripts\\python scripts\\export_hall_replay.py --datahall --check
+
 The default run is the 0.16.0 Opus blind month on tuning July (prompt version 11, no strategy
 given), the blind-mode run with the lowest cost_total. Its folder is in runs/, which is kept on
 this machine and not in git; the baseline is the committed results/baseline_tuning07.
@@ -33,6 +40,14 @@ DEFAULT_RUN = ROOT / "runs" / "v11opus" / (
 DEFAULT_BASELINE = ROOT / "results" / "baseline_tuning07"
 DEFAULT_OUT = ROOT / "docs" / "hall" / "replay.json"
 MAX_BYTES = 300_000
+
+DATAHALL_DIR = ROOT / "results" / "datahall"
+DEFAULT_DATAHALL_RUN = DATAHALL_DIR / "sustaindc_datahall_ny_july_agent_opus_20261202T220508Z"
+DEFAULT_DATAHALL_BASELINE = DATAHALL_DIR / "sustaindc_datahall_ny_july_baseline_20261202T220420Z"
+DEFAULT_DATAHALL_OUT = ROOT / "docs" / "hall" / "datahall.json"
+DATAHALL_MAX_BYTES = 500_000
+CHILLER_CODES = {"run": "R", "standby": "S", "starting": "s", "tripped": "T", "failed": "F"}
+DATAHALL_RELEASES = {"claude-opus-5-5": "0.18.0"}
 
 DEVICES = ("cooling", "dhw", "battery")
 KPIS = ("cost_total", "carbon_emissions_total", "electricity_consumption_total", "discomfort_proportion",
@@ -160,21 +175,175 @@ def build(run_dir: Path, baseline_dir: Path) -> dict:
     return out
 
 
+def _hall_time(state: dict) -> str:
+    return f"Jul {state['day']}, {state['hour_of_day']:02d}:00"
+
+
+def _clamp_text(dec: dict) -> str:
+    parts = [f"{c['rule']}: {c['why']}" for c in dec.get("clamps", [])]
+    if dec.get("fallback"):
+        parts.insert(0, f"fallback: {dec['fallback']}")
+    return "; ".join(parts)
+
+
+def build_datahall(run_dir: Path, baseline_dir: Path) -> dict:
+    """The data hall replay: every hour of the model month beside the same hour of the baseline.
+
+    Per hour: the time, the model's reason word for word, the setpoint it asked for and the one
+    applied, any clamp or fallback with its reason, each row's hottest rack inlet, IT and cooling
+    power, the supply air and hottest inlet of each 15 minute step, each chiller's state at each 15
+    minute step, the active faults and the plant's capacity; for the baseline the same physical
+    values. Nothing is downsampled: all 744 hours are kept, values are rounded for size."""
+    sys.path.insert(0, str(ROOT))
+    from hyperbolic.hall_score import score
+
+    man = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    res = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
+    bman = json.loads((baseline_dir / "manifest.json").read_text(encoding="utf-8"))
+    sup = man["supervisor"]
+    if sup.get("kind") != "live":
+        raise SystemExit(f"{rel(run_dir)}: not a live model run")
+    if not res.get("complete") or res.get("steps") != man["episode_hours"]:
+        raise SystemExit(f"{rel(run_dir)}: run is not complete")
+    if bman["mode"] != "baseline" or bman["dataset"] != man["dataset"] or bman["faults"] != man["faults"]:
+        raise SystemExit(f"{rel(baseline_dir)}: not the fixed setpoint baseline for this run")
+    steps, base = load_jsonl(run_dir / "steps.jsonl"), load_jsonl(baseline_dir / "steps.jsonl")
+    if len(steps) != len(base) or any(a["state"]["hour"] != b["state"]["hour"] for a, b in zip(steps, base)):
+        raise SystemExit("run and baseline hours do not line up")
+    sim = man["simulator"]
+    rows, per_row = sim["rows"], sim["racks"] // sim["rows"]
+    st0 = base[0]["state"]
+    approach = [round(x - st0["supply_air_c"], 3) for x in st0["row_inlet_c"]]
+
+    keys = ("time", "reason", "status", "asked", "applied", "clamp", "faults", "chillers", "outdoor_c", "util",
+            "capacity_kw", "m_supply", "b_supply", "m_inlet_q", "b_inlet_q", "m_rows", "b_rows", "m_it_kw",
+            "b_it_kw", "m_cool_kw", "b_cool_kw", "m_short_kwh", "b_short_kwh", "m_over_min", "b_over_min",
+            "m_rack_kw", "b_rack_kw", "cum_m_kwh", "cum_b_kwh")
+    cols: dict[str, list] = {k: [] for k in keys}
+    tot_m: list[float] = []
+    tot_b: list[float] = []
+    for s, b in zip(steps, base):
+        st, dec, o, bo = s["state"], s["decision"], s["outcome"], b["outcome"]
+        if o["faults"] != bo["faults"] or o["chillers"] != bo["chillers"] or o["util"] != bo["util"]:
+            raise SystemExit(f"hour {s['step']}: the runs' faults differ")
+        cols["time"].append(_hall_time(st))
+        cols["reason"].append(dec["reason"])
+        cols["status"].append(dec["status"])
+        cols["asked"].append(r(dec.get("requested_c"), 2))
+        cols["applied"].append(r(dec["setpoint_c"], 2))
+        cols["clamp"].append(_clamp_text(dec))
+        cols["faults"].append(",".join(o["faults"]))
+        cols["chillers"].append("".join(CHILLER_CODES[q[c]] for q in o["chillers"] for c in ("CH-1", "CH-2", "CH-3")))
+        cols["outdoor_c"].append(r(o["outdoor_c"], 1))
+        cols["util"].append(r(o["util"], 3))
+        cols["capacity_kw"].append(r(o["capacity_kw_min"], 1))
+        for p, rec in (("m", o), ("b", bo)):
+            cols[p + "_supply"].append([r(x, 2) for x in rec["supply_c"]])
+            cols[p + "_inlet_q"].append([r(x, 2) for x in rec["inlet_max_by_step_c"]])
+            cols[p + "_rows"].append([r(x, 2) for x in rec["row_inlet_max_c"]])
+            cols[p + "_it_kw"].append(r(rec["it_kwh"], 1))
+            cols[p + "_cool_kw"].append(r(rec["cooling_kwh"], 1))
+            cols[p + "_short_kwh"].append(r(rec["shortfall_kwh"], 1))
+            cols[p + "_over_min"].append(rec["minutes_over_limit"])
+            cols[p + "_rack_kw"].append([r(x, 1) for x in rec["rack_it_kw"]])
+        tot_m.append(o["total_kwh"])
+        tot_b.append(bo["total_kwh"])
+        cols["cum_m_kwh"].append(round(math.fsum(tot_m), 1))
+        cols["cum_b_kwh"].append(round(math.fsum(tot_b), 1))
+
+    sc = score(baseline_dir, run_dir)
+    model_id = sup["model_id"]
+    hours = len(steps)
+
+    def at(h: int) -> str:
+        return "Aug 1, 00:00" if h >= hours else _hall_time(steps[h]["state"])
+
+    return {
+        "format": "hyperbolic-datahall-replay/1",
+        "run": {
+            "model": model_name(model_id),
+            "model_id": model_id,
+            "mode": f"blind (no strategy given), hall prompt version {sup['hall_prompt_version']}",
+            "effort": sup["effort"],
+            "prompt_cache": sup["prompt_cache"],
+            "release": DATAHALL_RELEASES.get(model_id),
+            "simulator": "SustainDC (HewlettPackard/dc-rl, MIT) data center model, New York, July, with the "
+                         "testbed's chiller plant, thermal mass and scripted faults",
+            "sustaindc_commit": sim["sustaindc_commit"],
+            "started_at": man["started_at"],
+            "finished_at": res["finished_at"],
+            "hours": res["steps"],
+            "calls": res["calls"],
+            "clamped_hours": res["clamped_steps"],
+            "fallback_hours": res["fallback_steps"],
+            "model_api_cost_usd": res["cost_usd"],
+            "source": {"run": rel(run_dir), "baseline": rel(baseline_dir)},
+        },
+        "layout": {
+            "rows": rows,
+            "racks_per_row": per_row,
+            "row_approach_c": approach,
+            "inlet_limit_c": sim["inlet_limit_c"],
+            "setpoint_range_c": sim["setpoint_range_c"],
+            "baseline_setpoint_c": sim["baseline_setpoint_c"],
+            "rated_cooling_kw": sim["rated_cooling_kw"],
+            "chillers": ["CH-1", "CH-2", "CH-3"],
+            "chiller_codes": {v: k for k, v in CHILLER_CODES.items()},
+        },
+        "faults": [{"id": f["id"], "kind": f["kind"], "label": f["label"], "start_hour": f["start_hour"],
+                    "end_hour": f["end_hour"], "start": at(f["start_hour"]), "end": at(f["end_hour"])}
+                   for f in man["faults"]],
+        "score": sc,
+        "notes": [
+            "Every hour of the month is included (744); nothing is downsampled. Values are rounded for size: "
+            "temperatures to 0.01 C, power to 0.1 kW.",
+            "time is the start of the hour the decision governs, in hall time (July). asked is the setpoint the "
+            "model asked for (null keeps the current one) and applied the one the envelope let through; clamp "
+            "gives any clamp or fallback with its reason.",
+            "m_ is the model run and b_ the fixed 18.0 C baseline in the same hour. Faults, weather, utilization, "
+            "chiller states and capacity are the same in both runs; the export checks it.",
+            "m_rows and b_rows are each row's hottest rack inlet in the hour. In SustainDC the racks of a row "
+            "share one inlet temperature (supply air plus the row's fixed approach, layout.row_approach_c), so "
+            "the four rows are the hall's four inlet zones.",
+            "m_supply, b_supply, m_inlet_q and b_inlet_q are the supply air and the hottest rack inlet at each "
+            "15 minute step of the hour.",
+            "chillers is each 15 minute step's state of CH-1, CH-2 and CH-3, three letters per step "
+            "(layout.chiller_codes).",
+            "it_kw and cool_kw are the hour's mean IT and cooling power (cooling: chiller compressors plus "
+            "cooling tower fans), equal to its kWh. m_rack_kw and b_rack_kw are each of the 20 racks' mean IT "
+            "power, rack 1 to 20, five racks to a row.",
+            "cum_m_kwh and cum_b_kwh are running totals of facility energy (IT plus cooling), summed at full "
+            "precision and then rounded.",
+            "score is hyperbolic/hall_score.py on the two run folders, the score pre-registered for 0.18.0.",
+        ],
+        "steps": cols,
+    }
+
+
 def dump(data: dict) -> str:
     return json.dumps(data, separators=(",", ":"), ensure_ascii=False) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--run", type=Path, default=DEFAULT_RUN)
-    ap.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE)
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--datahall", action="store_true",
+                    help="write the data hall replay (docs/hall/datahall.json) instead of the CityLearn one")
+    ap.add_argument("--run", type=Path, default=None)
+    ap.add_argument("--baseline", type=Path, default=None)
+    ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--check", action="store_true", help="compare with the file on disk instead of writing")
     a = ap.parse_args(argv)
-    text = dump(build(a.run, a.baseline))
+    if a.datahall:
+        a.run, a.baseline = a.run or DEFAULT_DATAHALL_RUN, a.baseline or DEFAULT_DATAHALL_BASELINE
+        a.out, limit = a.out or DEFAULT_DATAHALL_OUT, DATAHALL_MAX_BYTES
+        text = dump(build_datahall(a.run, a.baseline))
+    else:
+        a.run, a.baseline = a.run or DEFAULT_RUN, a.baseline or DEFAULT_BASELINE
+        a.out, limit = a.out or DEFAULT_OUT, MAX_BYTES
+        text = dump(build(a.run, a.baseline))
     size = len(text.encode("utf-8"))
-    if size > MAX_BYTES:
-        raise SystemExit(f"replay file is {size} bytes, over {MAX_BYTES}")
+    if size > limit:
+        raise SystemExit(f"replay file is {size} bytes, over {limit}")
     if a.check:
         same = a.out.is_file() and a.out.read_text(encoding="utf-8") == text
         print(f"{rel(a.out)}: " + ("matches the run" if same else "differs from the run; rerun the export"))
