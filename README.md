@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/AddisonTech/Hyperbolic/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AddisonTech/Hyperbolic/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.17.1-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.18.0-informational.svg)](CHANGELOG.md)
 [![Live viewer](https://img.shields.io/badge/viewer-live-8b7ff0.svg)](https://addisontech.github.io/Hyperbolic/)
 
 Claude makes the hourly supervisory calls on cooling, batteries and hot water for a simulated district in [CityLearn](https://github.com/citylearn-project/CityLearn), and a deterministic safety envelope checks every move before it reaches the building. Every result is scored by CityLearn's own KPI evaluation.
@@ -30,6 +30,19 @@ The biggest model did not find it on its own either. With no rules, Opus cut cos
 | Sonnet, free to override the rules | 0.920084 | 8.0% | |
 | v9 scripted | 0.919906 | 8.0% | |
 
+## A data hall with faults: Claude lost to a fixed setpoint.
+
+A second testbed ([docs/DATAHALL.md](docs/DATAHALL.md)): [SustainDC](https://github.com/HewlettPackard/dc-rl)'s data hall in New York for July, pinned to one commit, with two chiller trips, a hot spell and a load spike scripted the same for every run. Opus, blind, set the supply air every hour against a fixed 18.0 C baseline, under a score committed before either run ([0.18.0](CHANGELOG.md#0180-2026-12-02)):
+
+| July, 744 hours | Baseline, 18.0 C | Opus, blind |
+|---|---|---|
+| Total facility energy | 1,089.6 MWh | 1,205.5 MWh (+10.64%) |
+| Hours over the 27.0 C inlet limit | 3.5 | 8.0 |
+| Hottest rack inlet | 47.1 C | 78.8 C |
+| Faults handled worse than the baseline | | 4 of 4 |
+
+Opus ran the hall warm, 21.5 to 21.6 C in 730 hours, the common practice for saving cooling. In SustainDC the servers draw more power at warmer inlets, so that used more energy, and it left no margin when the chillers tripped. One month, one run, on a simulator with scripted faults; spend $2.99.
+
 ## Holdout
 
 Mean of three months (June, July and August, 2,205 hours) on Buildings 4, 5 and 6 of `citylearn_challenge_2023_phase_3_1`, which nothing was tuned on, scored once:
@@ -49,7 +62,7 @@ Haiku v9 beats the baseline and the rule-based controller on every KPI in every 
 
 The live viewer replays the 0.15.0 Haiku v9 run on tuning July against the no-control baseline, hour by hour: [addisontech.github.io/Hyperbolic](https://addisontech.github.io/Hyperbolic/). To run one live on your own machine, see [Watch it live](docs/DESIGN.md#watch-it-live).
 
-[Data Hall Live](https://addisontech.github.io/Hyperbolic/hall/) replays the 0.16.0 Opus blind run's real decisions and savings in an illustrative 3D data hall.
+[Data Hall Live](https://addisontech.github.io/Hyperbolic/hall/) replays the 0.18.0 data hall month in 3D, with rack inlets, load, chillers, faults and alarms from the run and the baseline beside it, and the 0.16.0 Opus blind CityLearn run's real decisions and savings in an illustrative hall.
 
 ## How it works
 
@@ -128,6 +141,7 @@ python -m hyperbolic run && python -m hyperbolic compare
 - **On the holdout the agent adds nothing measurable over its strategy.** Haiku v9 is within 0.0006 of v9 scripted on every KPI and slightly behind it on mean cost, emissions and the all-time peak.
 - **The experiments ran on one tuning month, with single runs.** 0.13.0 to 0.17.0 ran on tuning July, a month the strategy was tuned on, which favors it, and run-to-run spread was not measured.
 - **Hourly supervision only.** One decision per hour, three devices per building.
+- **The data hall is one month, one run, on a simulator, with scripted faults.** SustainDC's servers respond to inlet temperature far more than typical hardware, and its plant, standby and thermal mass are this testbed's assumptions.
 
 Every limit, with what each experiment does and does not show: [docs/LIMITS.md](docs/LIMITS.md).
 
@@ -135,6 +149,7 @@ Every limit, with what each experiment does and does not show: [docs/LIMITS.md](
 
 - [docs/HISTORY.md](docs/HISTORY.md): every release's results, from the first live run that tied the baseline.
 - [docs/DESIGN.md](docs/DESIGN.md): the dataset, the baseline, what the agent sees, tuning, the safety envelope, model access and budget, the viewers and the tests.
+- [docs/DATAHALL.md](docs/DATAHALL.md): the data hall testbed, what SustainDC models, what the testbed adds and what is not modeled.
 - [HOLDOUT.md](HOLDOUT.md): the sealed holdout and its hashes.
 - [CHANGELOG.md](CHANGELOG.md): every release, with each rule as it was committed before its runs.
 
@@ -145,3 +160,5 @@ Every limit, with what each experiment does and does not show: [docs/LIMITS.md](
 MIT, see `LICENSE`.
 
 CityLearn is developed by the Intelligent Environments Laboratory and contributors and is distributed under the MIT license. The dataset in `hyperbolic/data/citylearn_challenge_2023_phase_2_local_evaluation` is copied unchanged from the CityLearn repository (tag v3.0.2); its license is in `hyperbolic/data/CITYLEARN_LICENSE.txt`. The tuning dataset in `scripts/tuning_data/citylearn_challenge_2023_phase_2_online_evaluation_1` and the holdout dataset in `holdout/citylearn_challenge_2023_phase_3_1` are copied unchanged from the same repository and tag, under the same license. Hyperbolic is not affiliated with the CityLearn project.
+
+SustainDC (HewlettPackard/dc-rl, MIT license, Copyright (c) 2024 Hewlett Packard Enterprise) is not copied into this repository: `hyperbolic hall fetch` downloads the files the data hall testbed uses from commit `a92b4755aca560e34a98d14028dda629eb968482` into a cache folder and checks each against its recorded sha256. Its weather manager uses PsychroLib (MIT).

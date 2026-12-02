@@ -1,6 +1,19 @@
 # Honest limits
 
-Word for word as they stood in the README up to 0.15.0. The front page lists the five that matter most.
+The front page lists the ones that matter most. The data hall limits are new in 0.18.0; the CityLearn limits are word for word as they stood in the README up to 0.15.0.
+
+## The data hall testbed (0.18.0)
+
+- **One month, one run.** The data hall result is a single Opus month (blind, hall prompt version 1) against a fixed 18.0 C baseline on July in New York. Run-to-run spread was not measured, and no other model, month or location was run.
+- **A simulator.** SustainDC's data center model, pinned to commit `a92b4755aca560e34a98d14028dda629eb968482`. It is not a model of any real site, and beating or losing to its baseline is evidence about this simulator, not about a real hall.
+- **Scripted faults.** Two chiller trips, a hot spell and a load spike, fixed before any run and the same for both runs. Their times and sizes are this testbed's choices, and the model saw each only once it had happened.
+- **SustainDC's servers draw markedly more power at warmer inlets** (about 21 percent more IT power at a 21.6 C setpoint than at 15.0 C), far more than typical hardware. In this simulator a colder hall uses less total energy, the opposite of common practice, and the Opus run lost mostly because it ran the hall warm. On hardware with a weaker response the same setpoints would read differently.
+- **The plant, standby and thermal mass are assumptions.** SustainDC has no capacity limit or thermal dynamics; the testbed adds two duty chillers and a standby that starts in 30 minutes, and one lumped thermal mass of 120 MJ/K. The size of every limit break in the faults rests on them.
+- **Not modeled:** airflow, recirculation and hot spots between racks (the racks of a row share one inlet temperature), server throttling or shutdown at high inlet temperature (an inlet of 78.8 C is reported as it is), humidity, economizers, storage, and moving or shedding IT load. The supervisor's only lever is the supply air setpoint, once an hour.
+- **The recovery time counts a supply air still falling to a just lowered setpoint as not yet recovered.** Seen in the free scripted check before the model run and kept as committed; it decided no reading in the Opus run.
+- **The page maps SustainDC's 20 racks onto the scene's 48.** Each SustainDC rack is drawn as 2 or 3 neighboring racks and every rack of a row shows the row's inlet. The building, airflow particles, pipe flow, lights and camera are illustrative.
+
+## CityLearn
 
 
 - **Simulator only.** CityLearn models buildings with data-driven load profiles and an LSTM for indoor temperature. Beating its reference is evidence worth investigating, not proof of field savings.
