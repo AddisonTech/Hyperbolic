@@ -126,3 +126,83 @@ def test_hall_page_loads_nothing_from_outside():
         if not s.startswith("data:"):
             assert (HALL / s.strip("'\"")).is_file(), s
     assert "@font-face{font-family:'Barlow Condensed'" in html and "@font-face{font-family:'IBM Plex Sans'" in html
+
+
+# -- the data hall run (0.18.0): docs/hall/datahall.json and the Data hall run mode --------------------
+
+DH_RUN = "results/datahall/sustaindc_datahall_ny_july_agent_opus_20261202T220508Z"
+DH_BASE = "results/datahall/sustaindc_datahall_ny_july_baseline_20261202T220420Z"
+
+
+def datahall() -> dict:
+    return json.loads((HALL / "datahall.json").read_text(encoding="utf-8"))
+
+
+def _jsonl(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def test_datahall_replay_is_the_0180_opus_month():
+    d = datahall()
+    r = d["run"]
+    res = json.loads((ROOT / DH_RUN / "result.json").read_text(encoding="utf-8"))
+    assert d["format"] == "hyperbolic-datahall-replay/1"
+    assert (r["model_id"], r["release"], r["effort"], r["prompt_cache"]) == ("claude-opus-5-5", "0.18.0", "low", True)
+    assert r["mode"].startswith("blind (no strategy given)")
+    assert (r["hours"], r["calls"], r["clamped_hours"], r["fallback_hours"]) == (744, 744, res["clamped_steps"],
+                                                                                res["fallback_steps"])
+    assert r["model_api_cost_usd"] == res["cost_usd"] and r["source"] == {"run": DH_RUN, "baseline": DH_BASE}
+    assert r["sustaindc_commit"] == "a92b4755aca560e34a98d14028dda629eb968482"
+    from hyperbolic.hall_score import score
+
+    assert d["score"] == json.loads(json.dumps(score(ROOT / DH_BASE, ROOT / DH_RUN)))
+    assert d["score"] == json.loads((ROOT / DH_RUN / "score.json").read_text(encoding="utf-8"))
+
+
+def test_datahall_replay_keeps_every_hour_word_for_word():
+    d = datahall()
+    s = d["steps"]
+    assert all(len(v) == 744 for v in s.values())
+    assert (HALL / "datahall.json").stat().st_size < 500_000
+    steps, base = _jsonl(ROOT / DH_RUN / "steps.jsonl"), _jsonl(ROOT / DH_BASE / "steps.jsonl")
+    assert s["reason"] == [x["decision"]["reason"] for x in steps]  # the model's reasons, unchanged
+    assert s["applied"] == [round(x["decision"]["setpoint_c"], 2) for x in steps]
+    assert s["status"].count("clamped") == d["run"]["clamped_hours"]
+    # Faults, chiller states and utilization are the same in both runs, and play out where they were scheduled.
+    for x, b in zip(steps, base):
+        assert x["outcome"]["faults"] == b["outcome"]["faults"] and x["outcome"]["chillers"] == b["outcome"]["chillers"]
+    for f in d["faults"]:
+        assert all(f["id"] in s["faults"][h].split(",") for h in range(f["start_hour"], f["end_hour"]))
+        assert f["id"] not in s["faults"][f["start_hour"] - 1].split(",")
+    assert all(len(c) == 12 and set(c) <= set("RSsTF") for c in s["chillers"])
+    assert "F" in "".join(s["chillers"]) and "T" in "".join(s["chillers"])
+    # Each row's inlet is the supply air plus the row's approach, as in SustainDC.
+    ap = d["layout"]["row_approach_c"]
+    assert ap == [5.3, 5.0, 5.0, 5.3]
+    for rows, sup in zip(s["m_rows"], s["m_supply"]):
+        assert max(abs(x - (max(sup) + a)) for x, a in zip(rows, ap)) < 0.02
+    assert s["cum_m_kwh"][-1] == round(d["score"]["model"]["total_kwh"], 1)
+    assert s["cum_b_kwh"][-1] == round(d["score"]["baseline"]["total_kwh"], 1)
+
+
+def test_datahall_replay_rebuilds_byte_for_byte_and_holds_no_request():
+    mod = load_export()
+    text = (HALL / "datahall.json").read_text(encoding="utf-8")
+    assert mod.dump(mod.build_datahall(ROOT / DH_RUN, ROOT / DH_BASE)) == text
+    for bad in ("sk-ant", "request_sha256", "api_key", "ANTHROPIC", "tokens", "OBSERVATION_JSON"):
+        assert bad not in text
+
+
+def test_hall_page_data_hall_mode_is_honest():
+    html = (HALL / "index.html").read_text(encoding="utf-8")
+    assert "fetch('datahall.json'" in html and 'id="mHall"' in html and ">Data hall run<" in html
+    assert ("Rack colors, load columns, chiller states, alarms, the cooling unit and floor tile colors, the tiles and "
+            "the log are driven by the run.") in html
+    assert "so racks are colored by row (zone)" in html and "each SustainDC rack is shown on 2 or 3 neighboring racks" in html
+    assert "The building, airflow particles, pipe flow, lights and camera are illustrative." in html
+    assert "r*5+Math.floor(j*5/12)" in html  # the rack mapping the page states
+    assert "One month, one run, on a simulator, with scripted faults" in html
+    assert "Could not load '+what+'" in html and "the data hall run file" in html
+    # The page says Claude lost; that is the pre-registered reading of the run.
+    assert "Claude lost to the baseline in this run." in html and datahall()["score"]["reading"] == "lost to the baseline"
+    assert '<a href="datahall.json">datahall.json</a>' in html

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Data Hall Live | Hyperbolic</title>
-<meta name="description" content="An illustrative 3D data hall that can replay the real decisions and savings of a recorded Hyperbolic run on the CityLearn simulator.">
+<meta name="description" content="A 3D data hall that replays two recorded Hyperbolic runs: a month of Claude running a simulated data hall through scripted faults on SustainDC, and a month on the CityLearn simulator.">
 <meta name="theme-color" content="#06090b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2306090b'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%235ccfe6' stroke-width='2.6'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%239fefff'/%3E%3C/svg%3E">
 <style>
@@ -55,7 +55,15 @@ button{font:inherit;color:var(--ink);background:rgba(255,255,255,.05);border:1px
 button:hover{background:rgba(255,255,255,.1)}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
 .seg button[aria-pressed=true]{background:rgba(92,207,230,.18);border-color:var(--cold);box-shadow:0 0 16px rgba(92,207,230,.25)}
-#mReplay[aria-pressed=true]{background:rgba(70,211,154,.16);border-color:var(--ok);box-shadow:0 0 16px rgba(70,211,154,.25)}
+#mReplay[aria-pressed=true],#mHall[aria-pressed=true]{background:rgba(70,211,154,.16);border-color:var(--ok);box-shadow:0 0 16px rgba(70,211,154,.25)}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.side button{min-height:36px;padding:4px 8px;font-size:13px}
+.side button[aria-pressed=true]{background:rgba(92,207,230,.18);border-color:var(--cold)}
+.fl{list-style:none;margin:0;padding:0;font-size:13px}
+.fl li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.fl li.now{color:var(--hot)}.fl li small{display:block;color:var(--dim);font-size:12px}
+.fl button{min-height:34px;padding:2px 10px;font-size:12.5px}
+.m strong.sm{font-size:20px;white-space:normal}
 .honest{margin:10px 0 0;padding:9px 11px;border-left:3px solid var(--ok);background:rgba(70,211,154,.06);border-radius:0 8px 8px 0;font-size:12.5px;color:#cfdcde}
 .status{margin:8px 0 0;font-size:12.5px;color:var(--warn)}
 .status:empty{display:none}
@@ -109,7 +117,7 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
     <canvas id="c" aria-label="3D model of a data hall with racks, cooling units and chillers"></canvas>
     <div class="title">
       <h1>Data Hall Live</h1>
-      <p>Drag to orbit, scroll to zoom. Click a chiller to trip it.</p>
+      <p id="hint">Drag to orbit, scroll to zoom. Click a chiller to trip it.</p>
     </div>
     <div class="banner" id="banner">Chiller tripped</div>
     <div class="views" role="group" aria-label="Camera view">
@@ -118,7 +126,7 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
       <button data-v="top" aria-pressed="false">Top</button>
       <button data-v="plant" aria-pressed="false">Plant</button>
     </div>
-    <div class="legend">Rack inlet temperature (illustrative)
+    <div class="legend"><span id="legendT">Rack inlet temperature (illustrative)</span>
       <div class="bar"></div>
       <div class="ticks"><span>64°F</span><span>77°F</span><span>86°F</span></div>
       ASHRAE recommended max inlet: 80.6°F
@@ -131,11 +139,59 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
     <div class="seg" role="group" aria-label="Control mode">
       <button id="mBase" aria-pressed="false">Baseline</button>
       <button id="mSmart" aria-pressed="true">Smart supervisor</button>
+      <button id="mHall" class="full" aria-pressed="false">Data hall run</button>
       <button id="mReplay" class="full" aria-pressed="false">Replay a real run</button>
     </div>
+    <div id="honestCL">
     <p class="honest">Replay shows real decisions and savings from a recorded Hyperbolic run: Claude making the hourly calls on batteries, hot water tanks and cooling for three buildings in the CityLearn simulator. The hall, rack temperatures and chillers are an illustrative scene; no run value drives them.</p>
     <p class="limit">This replay is a single run on one tuning month (CityLearn tuning July); run-to-run spread was not measured. <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">Honest limits</a>.</p>
+    </div>
+    <div id="honestDH" hidden>
+    <p class="honest">Data hall run replays a recorded Hyperbolic run on a simulated data hall (SustainDC): Claude setting the supply air setpoint every hour for a month with scripted chiller trips, a hot spell and a load spike, beside a fixed 18.0 C baseline. Rack colors, load columns, chiller states, alarms, the cooling unit and floor tile colors, the tiles and the log are driven by the run. In SustainDC the racks of a row share one inlet temperature, so racks are colored by row (zone). The scene draws 12 racks to a row for SustainDC's 5: each SustainDC rack is shown on 2 or 3 neighboring racks. The building, airflow particles, pipe flow, lights and camera are illustrative.</p>
+    <p class="limit">One month, one run, on a simulator, with scripted faults; run-to-run spread was not measured. Claude lost to the baseline in this run. <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">Honest limits</a>.</p>
+    </div>
     <p class="status" id="replayStatus" role="status"></p>
+
+    <div id="hallBox" hidden>
+      <p class="runline" id="hRunLine"></p>
+      <div class="side" role="group" aria-label="Which run the hall shows">
+        <button type="button" data-side="m" aria-pressed="true">Hall shows Claude</button>
+        <button type="button" data-side="b" aria-pressed="false">Hall shows baseline</button>
+      </div>
+      <div class="transport" role="group" aria-label="Data hall replay playback">
+        <button id="hPlay" type="button">Pause</button>
+        <button type="button" data-hspeed="1" aria-pressed="true">1 h/s</button>
+        <button type="button" data-hspeed="4" aria-pressed="false">4 h/s</button>
+        <button type="button" data-hspeed="24" aria-pressed="false">24 h/s</button>
+      </div>
+      <input type="range" id="hHour" min="0" max="0" value="0" aria-label="Hour of the data hall run">
+      <div class="row"><span class="when" id="hTime">-</span><span class="acted" id="hFault"></span></div>
+      <h2>From the run, this 15 minutes</h2>
+      <div class="grid">
+        <div class="m"><span>Claude's setpoint</span><strong id="hSp">-</strong><small id="hSpNote"></small></div>
+        <div class="m"><span>Baseline setpoint</span><strong id="hBSp">-</strong><small>fixed all month</small></div>
+        <div class="m"><span>Claude's hottest inlet</span><strong id="hIn">-</strong><small id="hSup"></small></div>
+        <div class="m"><span>Baseline hottest inlet</span><strong id="hBIn">-</strong><small id="hBSup"></small></div>
+        <div class="m wide"><span>Row inlets, zones 1 to 4 (<span id="hSideName">Claude</span>)</span><strong class="sm" id="hRows">-</strong><small>limit 27.0 C (80.6 F), ASHRAE recommended</small></div>
+      </div>
+      <h2>From the run, this hour</h2>
+      <div class="grid">
+        <div class="m"><span>Claude IT / cooling</span><strong class="sm" id="hPow">-</strong></div>
+        <div class="m"><span>Baseline IT / cooling</span><strong class="sm" id="hBPow">-</strong></div>
+        <div class="m wide"><span>Plant and weather</span><strong class="sm" id="hPlant">-</strong><small id="hPlantNote"></small></div>
+      </div>
+      <h2>From the run, so far this month</h2>
+      <div class="grid">
+        <div class="m"><span>Baseline energy</span><strong class="sm" id="hCumB">-</strong></div>
+        <div class="m"><span>Claude's energy</span><strong class="sm" id="hCumM">-</strong></div>
+        <div class="m wide"><span>Claude against the baseline so far</span><strong id="hDiff">-</strong><small>facility energy, IT plus cooling</small></div>
+        <div class="m"><span>Baseline hours over 27 C</span><strong id="hOverB">-</strong></div>
+        <div class="m"><span>Claude hours over 27 C</span><strong id="hOverM">-</strong></div>
+        <div class="m wide"><span>Whole month, as pre-registered</span><strong class="sm" id="hScore">-</strong><small id="hScoreNote"></small></div>
+      </div>
+      <h2>Scripted faults, the same in both runs</h2>
+      <ul class="fl" id="hFaults"></ul>
+    </div>
 
     <div id="replayBox" hidden>
       <p class="runline" id="runLine"></p>
@@ -176,14 +232,16 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
         <div class="m wide"><span>Energy saved since you opened this page (1 s = 1 min)</span><strong id="kwh">-</strong></div>
       </div>
     </div>
-    <h2>Chiller plant, 2 duty + 1 standby (illustrative scene)</h2>
+    <h2 id="chTitle">Chiller plant, 2 duty + 1 standby (illustrative scene)</h2>
     <div id="chillers"></div>
     <button id="reset" style="width:100%;margin-top:8px">Reset plant</button>
     <h2 id="logTitle">Supervisor log</h2>
     <ul id="log"></ul>
     <ul id="rlog" hidden></ul>
+    <ul id="hlog" hidden></ul>
     <p class="note" id="rlogKey" hidden>Each entry is the model's own reason for that hour, word for word. Actions are CityLearn's: a fraction of each device's capacity for the hour, minus to discharge. Kept the baseline means the model left CityLearn's no-control action in place.</p>
-    <p class="note">Baseline and Smart supervisor run a hand-written rule set on an illustrative hall, not real site data. In <a href="https://github.com/AddisonTech/Hyperbolic">Hyperbolic</a>, Claude is the supervisory controller for simulated buildings in CityLearn, scored against CityLearn's no-control baseline. The run behind the replay is recorded in the <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/CHANGELOG.md#0160-2026-11-15">0.16.0 release notes</a>; its data file is <a href="replay.json">replay.json</a>. <a href="../">Back to the replay viewer</a>.</p>
+    <p class="note" id="hlogKey" hidden>Each entry is Claude's own reason for that hour, word for word, with the supply air setpoint it asked for and the one the safety envelope applied. Claude saw the plant, weather, load and last hour's energy, but not the fault schedule.</p>
+    <p class="note">Baseline and Smart supervisor run a hand-written rule set on an illustrative hall, not real site data. In <a href="https://github.com/AddisonTech/Hyperbolic">Hyperbolic</a>, Claude is the supervisory controller for simulated buildings and a simulated data hall, scored against a no-control or fixed setpoint baseline. The data hall run is recorded in the <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/CHANGELOG.md">0.18.0 release notes</a> and described in <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/DATAHALL.md">DATAHALL.md</a>; its data file is <a href="datahall.json">datahall.json</a>. The CityLearn run behind Replay a real run is recorded in the <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/CHANGELOG.md#0160-2026-11-15">0.16.0 release notes</a>; its data file is <a href="replay.json">replay.json</a>. <a href="../">Back to the replay viewer</a>.</p>
   </aside>
 </div>
 <script src="vendor/three/build/three.min.js"></script>
@@ -265,20 +323,115 @@ setInterval(()=>{const now=performance.now(),dt=Math.min(0.5,(now-RP.last)/1000)
   if(moved)setIdx(RP.idx,true);
   if(RP.idx>=n-1)setPlaying(false);},50);
 
+// ---- replay of the recorded data hall run (works without WebGL) ----
+// Every value shown here, and in Data hall run every rack color, load column, chiller state and alarm in the
+// scene, is read from datahall.json, which scripts/export_hall_replay.py --datahall writes from the run's own
+// files (SustainDC, docs/DATAHALL.md). Loaded text goes in with textContent only.
+const HD={data:null,failed:null,loading:null,idx:0,q:0,pos:0,playing:false,speed:1,acc:0,pulse:0,side:'m',overM:null,overB:null};
+const HCOLS=['time','reason','status','asked','applied','clamp','faults','chillers','outdoor_c','util','capacity_kw','m_supply','b_supply',
+  'm_inlet_q','b_inlet_q','m_rows','b_rows','m_it_kw','b_it_kw','m_cool_kw','b_cool_kw','m_over_min','b_over_min','m_rack_kw','b_rack_kw','cum_m_kwh','cum_b_kwh'];
+function hvalidate(d){
+  if(!d||d.format!=='hyperbolic-datahall-replay/1'||!d.steps||!d.run||!d.layout||!d.score||!Array.isArray(d.faults))throw new Error('the run file is not in the expected format');
+  const n=d.steps.time.length;
+  if(!n||HCOLS.some(k=>!Array.isArray(d.steps[k])||d.steps[k].length!==n))throw new Error('the run file is incomplete');
+  if(!Array.isArray(d.layout.row_approach_c)||d.layout.row_approach_c.length!==4)throw new Error('the run file has no hall layout');
+  return d;}
+HD.loading=fetch('datahall.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+  .then(d=>{HD.data=hvalidate(d);setupHall();}).catch(e=>{HD.failed=e.message||String(e);});
+const CH=['CH-1','CH-2','CH-3'],CHST={R:'running',S:'standby',s:'starting',T:'tripped',F:'failed to start'};
+const degC=v=>Number(v).toFixed(1)+' C',degCF=v=>Number(v).toFixed(1)+' C ('+F(v).toFixed(1)+' F)';
+const mwh=v=>(v/1000).toFixed(1)+' MWh',signed=(v,n)=>(v>=0?'+':'-')+Math.abs(v).toFixed(n);
+function hallFaultNames(d,i){const ids=d.steps.faults[i];if(!ids)return '';
+  return ids.split(',').map(id=>{const f=d.faults.find(x=>x.id===id);return f?f.id:id;}).join(', ');}
+function setupHall(){const d=HD.data,r=d.run,s=d.steps,sc=d.score;
+  const line=$('hRunLine');line.textContent='';
+  line.append(el('strong',null,'Claude '+r.model),' ('+r.model_id+'), '+r.mode+', effort '+r.effort+', on SustainDC\'s data hall in New York, July, with scripted faults. Recorded '+
+    String(r.started_at).slice(0,10)+(r.release?', Hyperbolic '+r.release:'')+'. '+r.hours+' hours, '+r.clamped_hours+' clamped by the safety envelope, '+
+    r.fallback_hours+' fallback, $'+Number(r.model_api_cost_usd).toFixed(2)+' of API calls.');
+  $('hHour').max=String(s.time.length-1);
+  HD.overM=[];HD.overB=[];let a=0,b=0;s.m_over_min.forEach((v,i)=>{a+=v;b+=s.b_over_min[i];HD.overM.push(a);HD.overB.push(b);});
+  const ch=sc.change.total_kwh,hs=$('hScore');
+  hs.textContent=sc.reading;hs.className=sc.reading==='beat the baseline'?'sm good':'sm bad';
+  $('hScoreNote').textContent='Total energy '+signed(ch.percent,2)+'% against the baseline ('+signed(ch.kwh/1000,1)+' MWh); '+sc.model.hours_over_limit+
+    ' h over 27 C against the baseline\'s '+sc.baseline.hours_over_limit+' h; hottest inlet '+degC(sc.model.max_inlet_c)+' against '+degC(sc.baseline.max_inlet_c)+
+    '. Faults: '+sc.faults.map(f=>f.id+' '+f.fault_reading).join(', ')+'.';
+  const fl=$('hFaults');fl.textContent='';
+  d.faults.forEach(f=>{const li=el('li');li.dataset.start=f.start_hour;li.dataset.end=f.end_hour;const t=el('div');
+    const sf=sc.faults.find(x=>x.id===f.id);
+    t.append(el('span',null,f.id+': '+f.label),el('small',null,f.start+' to '+f.end+(sf?'. Claude '+sf.fault_reading+': peak inlet '+degC(sf.model.peak_inlet_c)+
+      ' against '+degC(sf.baseline.peak_inlet_c)+'.':'')));
+    const go=el('button',null,'Go');go.type='button';go.setAttribute('aria-label','Go to '+f.id);
+    go.addEventListener('click',()=>{setHPos(Math.max(0,f.start_hour-1)*4,true);if(!HD.playing)setHPlaying(true);});
+    li.append(t,go);fl.append(li);});}
+function renderHall(pulse){const d=HD.data;if(!d)return;const s=d.steps,i=HD.idx,q=HD.q,L=d.layout,lim=L.inlet_limit_c,sd=HD.side;
+  $('hHour').value=String(i);$('hHour').setAttribute('aria-valuetext',s.time[i]);
+  $('hTime').textContent=s.time[i].replace(/:00$/,':'+String(q*15).padStart(2,'0'));
+  const fn=hallFaultNames(d,i),hf=$('hFault');hf.textContent=fn?'Fault: '+fn:'No fault';hf.className='acted'+(fn?' clamp':'');
+  const st=s.status[i];
+  $('hSp').textContent=degC(s.applied[i]);$('hSp').className=st==='ok'?'':'warn';
+  $('hSpNote').textContent=(s.asked[i]==null?'kept the current setpoint':'asked '+degC(s.asked[i]))+(st==='ok'?'':', '+st+' by the envelope');
+  $('hBSp').textContent=degC(L.baseline_setpoint_c);
+  [['m','hIn','hSup'],['b','hBIn','hBSup']].forEach(([p,a,b])=>{const v=s[p+'_inlet_q'][i][q];$(a).textContent=degC(v);$(a).className=v>lim?'bad':v>lim-0.5?'warn':'';
+    $(b).textContent='supply air '+degC(s[p+'_supply'][i][q]);});
+  const sup=s[sd+'_supply'][i][q];
+  $('hSideName').textContent=sd==='m'?'Claude':'baseline';
+  $('hRows').textContent=L.row_approach_c.map(a=>(sup+a).toFixed(1)).join(' / ')+' C';$('hRows').className=sup+Math.max(...L.row_approach_c)>lim?'sm bad':'sm';
+  $('hPow').textContent=Math.round(s.m_it_kw[i])+' / '+Math.round(s.m_cool_kw[i])+' kW';
+  $('hBPow').textContent=Math.round(s.b_it_kw[i])+' / '+Math.round(s.b_cool_kw[i])+' kW';
+  const code=s.chillers[i].substr(q*3,3);
+  $('hPlant').textContent='Capacity '+Math.round(s.capacity_kw[i])+' of '+Math.round(L.rated_cooling_kw)+' kW, outdoor '+degC(s.outdoor_c[i])+', IT load '+Math.round(s.util[i]*100)+'%';
+  $('hPlantNote').textContent=CH.map((n,k)=>n+' '+CHST[code[k]]).join(', ')+'. Running capacity is the hour\'s lowest.';
+  const cb=s.cum_b_kwh[i],cm=s.cum_m_kwh[i];$('hCumB').textContent=mwh(cb);$('hCumM').textContent=mwh(cm);
+  const hd=$('hDiff');hd.textContent=signed((cm-cb)/1000,1)+' MWh ('+signed((cm-cb)/cb*100,2)+'%)';hd.className=cm<=cb?'good':'bad';
+  $('hOverB').textContent=(HD.overB[i]/60).toFixed(2)+' h';
+  const om=$('hOverM');om.textContent=(HD.overM[i]/60).toFixed(2)+' h';om.className=HD.overM[i]>HD.overB[i]?'bad':'';
+  $('hFaults').querySelectorAll('li').forEach(li=>li.classList.toggle('now',i>=+li.dataset.start&&i<+li.dataset.end));
+  if(HD.logAt!==i){HD.logAt=i;const lg=$('hlog');lg.textContent='';
+    for(let j=i;j>=Math.max(0,i-7);j--){const li=el('li',s.status[j]==='ok'?'on':'clamp');const f=hallFaultNames(d,j);
+      li.append(el('time',null,s.time[j]+' decision'),el('span',null,s.reason[j]),
+        el('small',null,(s.asked[j]==null?'Kept the setpoint':'Asked '+degC(s.asked[j]))+', applied '+degC(s.applied[j])+'.'+(s.clamp[j]?' '+s.clamp[j]+'.':'')+(f?' Fault: '+f+'.':'')));
+      lg.append(li);}}
+  if(pulse&&i>0&&s.applied[i]!==s.applied[i-1])HD.pulse=1;
+  const trips=CH.filter((n,k)=>code[k]==='T'||code[k]==='F'),over=sup+Math.max(...L.row_approach_c)>lim;
+  view.classList.toggle('alarm',trips.length>0||over);
+  $('banner').textContent=[trips.length?'ALARM: '+CH.map((n,k)=>code[k]==='T'?n+' tripped':code[k]==='F'?n+' failed to start':'').filter(Boolean).join(', '):'',
+    over?'Rack inlet over 27.0 C ('+(sd==='m'?'Claude':'baseline')+')':''].filter(Boolean).join('. ');
+  if(hooks.onHall)hooks.onHall(code);}
+function setHPos(p,pulse){const d=HD.data;if(!d)return;HD.pos=clamp(p,0,d.steps.time.length*4-1);HD.idx=Math.floor(HD.pos/4);HD.q=HD.pos%4;renderHall(pulse);}
+function setHPlaying(p){HD.playing=p;HD.acc=0;$('hPlay').textContent=p?'Pause':(HD.data&&HD.pos>=HD.data.steps.time.length*4-1?'Restart':'Play');}
+$('hPlay').addEventListener('click',()=>{if(!HD.data)return;if(!HD.playing&&HD.pos>=HD.data.steps.time.length*4-1)setHPos(0,true);setHPlaying(!HD.playing);});
+document.querySelectorAll('.transport [data-hspeed]').forEach(b=>b.addEventListener('click',()=>{HD.speed=+b.dataset.hspeed;
+  document.querySelectorAll('.transport [data-hspeed]').forEach(x=>x.setAttribute('aria-pressed',x===b));}));
+document.querySelectorAll('.side [data-side]').forEach(b=>b.addEventListener('click',()=>{HD.side=b.dataset.side;
+  document.querySelectorAll('.side [data-side]').forEach(x=>x.setAttribute('aria-pressed',x===b));renderHall(false);}));
+$('hHour').addEventListener('input',e=>{setHPos(+e.target.value*4,true);});
+setInterval(()=>{if(state.mode!=='hall'||!HD.playing||!HD.data)return;
+  HD.acc+=0.05*HD.speed*4;const end=HD.data.steps.time.length*4-1;let p=HD.pos;
+  while(HD.acc>=1&&p<end){HD.acc-=1;p++;}
+  if(p!==HD.pos)setHPos(p,true);
+  if(HD.pos>=end)setHPlaying(false);},50);
+
 function showMode(m){state.mode=m;
-  $('mBase').setAttribute('aria-pressed',m==='base');$('mSmart').setAttribute('aria-pressed',m==='smart');$('mReplay').setAttribute('aria-pressed',m==='replay');
-  const rp=m==='replay';$('replayBox').hidden=!rp;$('sceneNow').hidden=rp;$('log').hidden=rp;$('rlog').hidden=!rp;$('rlogKey').hidden=!rp;
-  $('logTitle').textContent=rp&&RP.data?'Supervisor log: Claude '+RP.data.run.model+', from the run':'Supervisor log';
+  $('mBase').setAttribute('aria-pressed',m==='base');$('mSmart').setAttribute('aria-pressed',m==='smart');$('mReplay').setAttribute('aria-pressed',m==='replay');$('mHall').setAttribute('aria-pressed',m==='hall');
+  const rp=m==='replay',hl=m==='hall';$('replayBox').hidden=!rp;$('hallBox').hidden=!hl;$('sceneNow').hidden=rp||hl;$('log').hidden=rp||hl;
+  $('rlog').hidden=!rp;$('rlogKey').hidden=!rp;$('hlog').hidden=!hl;$('hlogKey').hidden=!hl;$('honestCL').hidden=hl;$('honestDH').hidden=!hl;$('reset').hidden=hl;
+  $('hint').textContent='Drag to orbit, scroll to zoom.'+(hl?' The chillers follow the run.':' Click a chiller to trip it.');
+  $('legendT').textContent=hl?'Rack inlet temperature, from the run, by row (zone)':'Rack inlet temperature (illustrative)';
+  $('chTitle').textContent='Chiller plant, 2 duty + 1 standby ('+(hl?'from the run':'illustrative scene')+')';
+  $('logTitle').textContent=rp&&RP.data?'Supervisor log: Claude '+RP.data.run.model+', from the run':hl&&HD.data?'Supervisor log: Claude '+HD.data.run.model+', from the run':'Supervisor log';
   if(rp){renderReplay(true);setPlaying(RP.idx<RP.data.steps.time.length-1);}else setPlaying(false);
+  if(hl){HD.logAt=-1;renderHall(true);setHPlaying(HD.pos<HD.data.steps.time.length*4-1);}else{setHPlaying(false);view.classList.remove('alarm');}
   if(hooks.onMode)hooks.onMode(m);}
 function setMode(m){
-  if(m!=='replay'){$('replayStatus').textContent='';showMode(m);return;}
-  if(RP.data){$('replayStatus').textContent='';showMode('replay');return;}
-  if(RP.failed){$('replayStatus').textContent='Could not load the run file ('+RP.failed+'), so the built-in rule set stays in control.';showMode('smart');return;}
+  const R={replay:[RP,'the run file'],hall:[HD,'the data hall run file']}[m];
+  if(!R){$('replayStatus').textContent='';showMode(m);return;}
+  const [o,what]=R;
+  if(o.data){$('replayStatus').textContent='';showMode(m);return;}
+  if(o.failed){$('replayStatus').textContent='Could not load '+what+' ('+o.failed+'), so the built-in rule set stays in control.';showMode('smart');return;}
   $('replayStatus').textContent='Loading the run...';
-  RP.loading.then(()=>{if(RP.data){$('replayStatus').textContent='';showMode('replay');}
-    else{$('replayStatus').textContent='Could not load the run file ('+RP.failed+'), so the built-in rule set stays in control.';showMode('smart');}});}
-$('mBase').addEventListener('click',()=>setMode('base'));$('mSmart').addEventListener('click',()=>setMode('smart'));$('mReplay').addEventListener('click',()=>setMode('replay'));
+  o.loading.then(()=>{if(o.data){$('replayStatus').textContent='';showMode(m);}
+    else{$('replayStatus').textContent='Could not load '+what+' ('+o.failed+'), so the built-in rule set stays in control.';showMode('smart');}});}
+$('mBase').addEventListener('click',()=>setMode('base'));$('mSmart').addEventListener('click',()=>setMode('smart'));$('mReplay').addEventListener('click',()=>setMode('replay'));$('mHall').addEventListener('click',()=>setMode('hall'));
 
 // ---- the illustrative 3D hall ----
 let ok=typeof THREE!=='undefined'&&THREE.OrbitControls;
@@ -432,23 +585,32 @@ function log(t){const li=document.createElement('li');const tm=document.createEl
   tm.textContent=String(Math.floor(T/60)%24).padStart(2,'0')+':'+String(Math.floor(T)%60).padStart(2,'0');
   li.append(tm,document.createTextNode(t));const lg=$('log');lg.prepend(li);while(lg.children.length>7)lg.lastChild.remove();}
 function trip(i){const c=ch[i];
+  if(state.mode==='hall')return;
   if(c.st==='run'||c.st==='starting'){c.st='tripped';log(c.n+' tripped.');shock.position.set(10.2,0.03,[-3,0,3][i]);shockT=0;
     const sb=ch.find(x=>x.st==='standby');if(sb){sb.st='starting';sb.t=0;log(sb.n+' starting from standby.');}
     else log('No standby left. Plant is short on capacity.');}
   else if(c.st==='tripped'){c.st='standby';log(c.n+' reset, back to standby.');}
   drawCh();}
-const stTxt={run:'Running',starting:'Starting up',tripped:'Tripped',standby:'Standby'},stCol={run:'#46d39a',starting:'#ffb347',tripped:'#ff5a36',standby:'#6b7a7e'};
+const stTxt={run:'Running',starting:'Starting up',tripped:'Tripped',standby:'Standby',failed:'Failed to start'},stCol={run:'#46d39a',starting:'#ffb347',tripped:'#ff5a36',standby:'#6b7a7e',failed:'#ff5a36'};
 function drawCh(){const bx=$('chillers');bx.textContent='';
   ch.forEach((c,i)=>{const r=document.createElement('div');r.className='ch';
     const dot=document.createElement('span');dot.className='dot';dot.style.background=stCol[c.st];dot.style.color=stCol[c.st];
     const tx=document.createElement('div');const nm=document.createElement('strong');nm.textContent=c.n;const sm=document.createElement('small');sm.textContent=stTxt[c.st];tx.append(nm,sm);
     const b=document.createElement('button');b.textContent=c.st==='tripped'?'Reset':'Trip';b.disabled=c.st==='standby';if(b.disabled)b.style.opacity=.4;
-    b.addEventListener('click',()=>trip(i));r.append(dot,tx,b);bx.append(r);});
+    b.hidden=state.mode==='hall';b.addEventListener('click',()=>trip(i));r.append(dot,tx,b);bx.append(r);});
+  if(state.mode==='hall')return;  // in Data hall run the alarm and banner follow the run (renderHall)
   const tr=ch.filter(c=>c.st==='tripped'),st=ch.find(c=>c.st==='starting');
   view.classList.toggle('alarm',tr.length>0);
   $('banner').textContent=tr.length?('ALARM: '+tr.map(c=>c.n).join(', ')+' tripped'+(st?'. '+st.n+' starting':'')):'';}
 $('reset').addEventListener('click',()=>{ch[0].st='run';ch[1].st='run';ch[2].st='standby';ch.forEach(c=>c.t=0);log('Plant reset: CH-1 and CH-2 running, CH-3 standby.');drawCh();});
-hooks.onMode=m=>{if(m==='smart')log('Smart supervisor in control.');else if(m==='base')log('Baseline control: fixed 64°F supply air, fans at 100%, 45°F chilled water.');};
+// Data hall run: the chillers take the run's state for each 15 minute step (R run, S standby, s starting, T tripped, F failed).
+let hallPlant=false;
+const CODE={R:'run',S:'standby',s:'starting',T:'tripped',F:'failed'};
+hooks.onHall=code=>{let changed=false;ch.forEach((c,k)=>{const st=CODE[code[k]];if(c.st!==st){c.st=st;c.t=10;changed=true;}});hallPlant=true;if(changed)drawCh();};
+hooks.onMode=m=>{
+  if(m!=='hall'&&hallPlant){hallPlant=false;ch[0].st='run';ch[1].st='run';ch[2].st='standby';ch.forEach(c=>c.t=0);}
+  drawCh();
+  if(m==='smart')log('Smart supervisor in control.');else if(m==='base')log('Baseline control: fixed 64°F supply air, fans at 100%, 45°F chilled water.');};
 $('load').addEventListener('input',e=>{pct=e.target.value/100;$('loadV').textContent=e.target.value+'%';});
 const stops=[[18,0x2f8cff],[22,0x3fd1c7],[25,0xe8f0f0],[27,0xffb347],[30,0xff4b3a]].map(([t,c])=>[t,new THREE.Color(c)]);
 function tcol(t,out){if(t<=stops[0][0])return out.copy(stops[0][1]);for(let i=1;i<stops.length;i++)if(t<=stops[i][0]){const a=stops[i-1],b=stops[i];return out.copy(a[1]).lerp(b[1],(t-a[0])/(b[0]-a[0]));}return out.copy(stops[stops.length-1][1]);}
@@ -457,7 +619,7 @@ const ray=new THREE.Raycaster(),mp=new THREE.Vector2();let down=null;
 function setMp(e){const r=cv.getBoundingClientRect();mp.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mp,cam);}
 cv.addEventListener('pointerdown',e=>{if(camMode==='fly')setView('orbit');down=[e.clientX,e.clientY];});
 cv.addEventListener('pointerup',e=>{if(!down)return;const moved=Math.hypot(e.clientX-down[0],e.clientY-down[1]);down=null;if(moved>6)return;
-  setMp(e);const hit=ray.intersectObjects(chMeshes)[0];if(hit)trip(hit.object.userData.i);});
+  setMp(e);const hit=ray.intersectObjects(chMeshes)[0];if(hit&&state.mode!=='hall')trip(hit.object.userData.i);});
 cv.addEventListener('pointermove',e=>{setMp(e);cv.style.cursor=ray.intersectObjects(chMeshes).length?'pointer':'';});
 function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;
   cam.filmOffset=w>760?(185/w)*cam.getFilmWidth():0;cam.updateProjectionMatrix();if(composer){composer.setSize(w,h);}}
@@ -471,17 +633,27 @@ function setView(v){camMode=v==='fly'?'fly':'orbit';ctl.enabled=camMode!=='fly';
 document.querySelectorAll('.views button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
 if(reduce)cam.position.copy(HOME);else goTo(HOME,TGT,3.5,true);
 drawCh();log('Smart supervisor in control.');
+// Data hall run: SustainDC has 4 rows of 5 racks and the scene 4 rows of 12, so scene rack j of row r shows
+// SustainDC rack r*5+floor(j*5/12). Every rack of a row has the row's inlet: supply air plus the row's approach.
+function hallScene(){const d=HD.data,s=d.steps,i=HD.idx,q=HD.q,sd=HD.side,ap=d.layout.row_approach_c;
+  const sup=s[sd+'_supply'][i][q],kw=s[sd+'_rack_kw'][i],inl=[],rk=[];
+  for(let r=0;r<4;r++)for(let j=0;j<12;j++){inl.push(sup+ap[r]);rk.push(kw[r*5+Math.floor(j*5/12)]);}
+  const it=s[sd+'_it_kw'][i],cool=s[sd+'_cool_kw'][i];
+  return {inl,max:Math.max(...inl),satE:sup,it,cool,pue:(it+cool)/it,rk,cap:s.capacity_kw[i],rated:d.layout.rated_cooling_kw};}
 const tmpC=new THREE.Color(),hotC=new THREE.Color(),pv=V(),av=V(),white=new THREE.Color(0xffffff);
 const ledA=ledG.attributes.color,aPA=aG.attributes.position,aCA=aG.attributes.color;
 let last=performance.now(),uiT=0,R0=null;
 function frame(now){const dt=clamp((now-last)/1000,0,0.05);last=now;simMin+=dt;
   if(tw){tw.k=Math.min(1,tw.k+dt/tw.dur);const e=1-Math.pow(1-tw.k,3);cam.position.lerpVectors(tw.p0,tw.p1,e);ctl.target.lerpVectors(tw.t0,tw.t1,e);if(tw.k>=1){ctl.autoRotate=!!tw.auto&&!reduce;tw=null;}}
   if(camMode==='fly'){flyU=(flyU+dt/42)%1;curve.getPointAt(flyU,cam.position);curve.getPointAt((flyU+0.025)%1,av2);cam.lookAt(av2);}
-  ch.forEach(c=>{if(c.st==='starting'){c.t+=dt;if(c.t>=10){c.st='run';log(c.n+' online. Capacity restored.');drawCh();}}});
+  if(state.mode!=='hall')ch.forEach(c=>{if(c.st==='starting'){c.t+=dt;if(c.t>=10){c.st='run';log(c.n+' online. Capacity restored.');drawCh();}}});
   const ld=loads(simMin),cap=capacity();
-  // the scene's own rule set: baseline in Baseline mode, smart otherwise (replay never drives it)
+  // the scene's own rule set: baseline in Baseline mode, smart otherwise (the CityLearn replay never drives it)
   const phys=state.mode==='base'?'base':'smart';
-  const rs=step(S.smart,ld,cap,dt),rb=step(S.base,ld,cap,dt),R=phys==='smart'?rs:rb,M=S[phys];R0=R;
+  const rs=step(S.smart,ld,cap,dt),rb=step(S.base,ld,cap,dt);
+  // Data hall run: the racks, load columns, cooling unit and tile colors, plant flow and alarms come from the run
+  const H=state.mode==='hall'&&HD.data?hallScene():null;
+  const R=H||(phys==='smart'?rs:rb),M=H?{fan:0.85}:S[phys];R0=R;
   saved+=Math.max(0,(rb.cool-rs.cool))*dt/60;
   if(state.mode==='smart'&&simMin-lastLog>6&&!rs.short&&Math.abs(S.smart.sat-lastSat)>0.35){
     log('Supply air '+F(lastSat).toFixed(1)+'°F to '+F(S.smart.sat).toFixed(1)+'°F, fans '+Math.round(S.smart.fan*100)+'%. Worst inlet '+F(rs.max).toFixed(1)+'°F.');lastSat=S.smart.sat;lastLog=simMin;}
@@ -499,12 +671,21 @@ function frame(now){const dt=clamp((now-last)/1000,0,0.05);last=now;simMin+=dt;
     let c;if(P.u<P.hotAt){c=tmpC;}else if(P.u<P.backAt){tcol(R.inl[P.ri]+9,hotC);c=hotC;}else{tcol(R.inl[P.ri]+6,hotC);hotC.multiplyScalar(0.55);c=hotC;}
     const fade=av.y<0?0:1.4;aCA.setXYZ(n,c.r*fade,c.g*fade,c.b*fade);}
   aPA.needsUpdate=true;aCA.needsUpdate=true;
-  const flow=cap/(2*CAP);
+  const flow=H?H.cap/H.rated:cap/(2*CAP);
   paths.forEach(P=>{P.u=(P.u+dt*0.06*(0.25+flow))%1;P.beads.forEach((b,j)=>along(P,(P.u+j/P.beads.length)%1,b.position));
     if(P.k)P.bm.color.setHSL(0.04,1,clamp(0.5+(R.max-24)/30,0.4,0.72));});
   // load columns, supervisor core, shockwave, scan
-  ld.forEach((l,i)=>{const hh=l*0.075;bars[i].scale.y=hh;bars[i].position.y=2.1+hh/2;bars[i].material.color.copy(racks[i].color);});
-  if(state.mode==='replay'&&RP.data){
+  ld.forEach((l,i)=>{const hh=H?clamp(H.rk[i]*0.0105,0.1,2.4):l*0.075;bars[i].scale.y=hh;bars[i].position.y=2.1+hh/2;bars[i].material.color.copy(racks[i].color);});
+  if(H){
+    // the core pulses when Claude's applied setpoint changes; amber when the envelope clamped or fell back
+    const s=HD.data.steps,i=HD.idx,cl=s.status[i]!=='ok';HD.pulse*=Math.exp(-dt*2.2);const p=HD.pulse;
+    core.rotation.y+=dt*(0.15+1.6*p);core.rotation.x+=dt*(0.08+0.8*p);
+    coreMat.color.set(cl?0xffb347:0x5ccfe6);coreInMat.color.set(cl?0xffd08a:0x9fefff);
+    coreIn.scale.setScalar(0.8+0.75*p);core.scale.setScalar(1+0.18*p);
+    linkMat.opacity=0.08+0.4*p;links.forEach(k=>{k.u=(k.u+dt*0.55)%1;k.dot.visible=p>0.12;k.dot.position.lerpVectors(COREP,k.to,k.u);});
+    if(HD.side==='m')setLbl(supL,'Claude '+HD.data.run.model,'setpoint '+s.applied[i].toFixed(1)+' C'+(cl?', envelope '+s.status[i]:''));
+    else setLbl(supL,'Baseline','fixed '+HD.data.layout.baseline_setpoint_c.toFixed(1)+' C');
+  }else if(state.mode==='replay'&&RP.data){
     // the core pulses on the hours the recorded model asked for an action; amber when the envelope clamped it
     const s=RP.data.steps,i=RP.idx,acted=!!s.acted[i],cl=s.status[i]==='clamped';RP.pulse*=Math.exp(-dt*2.2);const p=RP.pulse;
     core.rotation.y+=dt*(0.15+1.6*p);core.rotation.x+=dt*(0.08+0.8*p);
@@ -523,10 +704,10 @@ function frame(now){const dt=clamp((now-last)/1000,0,0.05);last=now;simMin+=dt;
   // chillers, alarm
   let anyTrip=false;
   ch.forEach((c,i)=>{const on=c.st==='run'||(c.st==='starting'&&c.t>4);fans[i].forEach(f=>f.rotation.y+=on?dt*(c.st==='run'?16:8):0);
-    lamps[i].color.set(stCol[c.st]);const tr=c.st==='tripped';if(tr)anyTrip=true;
+    lamps[i].color.set(stCol[c.st]);const tr=c.st==='tripped'||c.st==='failed';if(tr)anyTrip=true;
     beacons[i].intensity=tr?(reduce?1.5:1.5+1.5*Math.sin(now/120)):0;
     if(tr)lamps[i].color.multiplyScalar(0.4+0.6*Math.abs(Math.sin(now/180)));
-    setLbl(chL[i],c.n,{run:'running',starting:'starting',tripped:'TRIPPED',standby:'standby'}[c.st]);chL[i].e.classList.toggle('trip',tr);});
+    setLbl(chL[i],c.n,{run:'running',starting:'starting',tripped:'TRIPPED',standby:'standby',failed:'FAILED TO START'}[c.st]);chL[i].e.classList.toggle('trip',tr);});
   alarmL.intensity=anyTrip?(reduce?0.8:0.6+0.6*Math.sin(now/260)):0;
   // labels
   const w=view.clientWidth,h=view.clientHeight;
