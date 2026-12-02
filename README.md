@@ -49,6 +49,8 @@ Haiku v9 beats the baseline and the rule-based controller on every KPI in every 
 
 The live viewer replays the 0.15.0 Haiku v9 run on tuning July against the no-control baseline, hour by hour: [addisontech.github.io/Hyperbolic](https://addisontech.github.io/Hyperbolic/). To run one live on your own machine, see [Watch it live](docs/DESIGN.md#watch-it-live).
 
+[Data Hall Live](https://addisontech.github.io/Hyperbolic/hall/) replays the 0.16.0 Opus blind run's real decisions and savings in an illustrative 3D data hall.
+
 ## How it works
 
 ```mermaid

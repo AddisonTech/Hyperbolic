@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Hall Live | Hyperbolic</title>
+<meta name="description" content="An illustrative 3D data hall that can replay the real decisions and savings of a recorded Hyperbolic run on the CityLearn simulator.">
+<meta name="theme-color" content="#06090b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2306090b'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%235ccfe6' stroke-width='2.6'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%239fefff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a control room at night, calm and exact, the hall is the star
+   IDEA: a BMS graphics screen you can fly through, live points on real equipment
+   PICTURE: glowing 3D hall on a mirror floor; air streams loop rack to CRAH, water flows, alarms strobe
+   COLOUR and TYPE: near-black slate, ice blue cold, signal red-orange heat; Barlow Condensed figures, Plex Sans text
+   LAYOUT: scene full bleed, one glass control panel right; stacks under the scene on phones */
+:root{color-scheme:dark;--bg:#06090b;--panel:rgba(10,16,19,.84);--ink:#e9f2f3;--dim:#93a8ad;--cold:#5ccfe6;--hot:#ff5a36;--ok:#46d39a;--warn:#ffb347;--line:rgba(255,255,255,.09)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.stage{position:relative;height:100vh;height:100dvh;min-height:560px}
+.view{position:absolute;inset:0;overflow:hidden}
+.view::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;background:radial-gradient(120% 90% at 40% 45%,transparent 55%,rgba(0,0,0,.55))}
+.view::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;box-shadow:inset 0 0 120px 20px rgba(255,40,30,.55);opacity:0;transition:opacity .4s}
+.view.alarm::after{opacity:1;animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#c:active{cursor:grabbing}
+.title{position:absolute;z-index:2;left:clamp(14px,2vw,24px);top:14px;pointer-events:none;max-width:420px}
+h1{font:600 clamp(30px,3.4vw,46px)/1.02 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.3px;text-shadow:0 0 24px rgba(92,207,230,.35)}
+.title p{margin:6px 0 0;color:var(--dim);font-size:14px}
+.banner{position:absolute;z-index:2;left:50%;top:18px;transform:translateX(-50%);padding:8px 16px;border-radius:999px;background:rgba(120,12,8,.85);border:1px solid #ff5a36;font-weight:600;font-size:14px;white-space:nowrap;display:none;box-shadow:0 0 30px rgba(255,60,40,.5)}
+.view.alarm .banner{display:block}
+.views{position:absolute;z-index:2;right:372px;bottom:16px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.views button{min-height:40px;padding:6px 14px;font-size:13px;background:rgba(6,10,12,.72);backdrop-filter:blur(4px)}
+.views button[aria-pressed=true]{border-color:var(--cold);background:rgba(92,207,230,.18);box-shadow:0 0 16px rgba(92,207,230,.25)}
+.legend{position:absolute;z-index:2;left:clamp(14px,2vw,24px);bottom:16px;font-size:13px;color:var(--dim);pointer-events:none}
+.bar{width:240px;height:10px;border-radius:6px;margin:6px 0 4px;background:linear-gradient(90deg,#2f8cff,#3fd1c7 35%,#e8f0f0 62%,#ffb347 80%,#ff4b3a);box-shadow:0 0 14px rgba(92,207,230,.3)}
+.ticks{display:flex;justify-content:space-between;width:240px}
+#labels{position:absolute;inset:0;z-index:2;pointer-events:none}
+.lbl{position:absolute;left:0;top:0;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;background:rgba(6,10,12,.72);border:1px solid var(--line);backdrop-filter:blur(4px)}
+.lbl b{font-weight:600}.lbl.trip{border-color:#ff5a36;color:#ffb3a3}
+.panel{position:absolute;z-index:3;right:16px;top:16px;bottom:16px;width:340px;overflow:auto;background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:16px;padding:16px 16px 20px}
+h2{font:600 13px/1.2 "IBM Plex Sans",sans-serif;color:var(--dim);margin:18px 0 8px}
+h2:first-child{margin-top:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg .full{grid-column:1/-1}
+button{font:inherit;color:var(--ink);background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 10px;cursor:pointer}
+button:hover{background:rgba(255,255,255,.1)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
+.seg button[aria-pressed=true]{background:rgba(92,207,230,.18);border-color:var(--cold);box-shadow:0 0 16px rgba(92,207,230,.25)}
+#mReplay[aria-pressed=true]{background:rgba(70,211,154,.16);border-color:var(--ok);box-shadow:0 0 16px rgba(70,211,154,.25)}
+.honest{margin:10px 0 0;padding:9px 11px;border-left:3px solid var(--ok);background:rgba(70,211,154,.06);border-radius:0 8px 8px 0;font-size:12.5px;color:#cfdcde}
+.status{margin:8px 0 0;font-size:12.5px;color:var(--warn)}
+.status:empty{display:none}
+.runline{margin:12px 0 0;font-size:12.5px;color:var(--dim)}
+.runline strong{color:var(--ink);font-weight:600}
+.transport{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.transport button{min-height:40px;padding:4px 8px;font-size:13px}
+.transport button[aria-pressed=true]{background:rgba(92,207,230,.18);border-color:var(--cold)}
+#rPlay{min-width:78px}
+.when{font:600 22px/1.1 "Barlow Condensed",sans-serif}
+.acted{font-size:12.5px;color:var(--dim)}
+.acted.on{color:var(--cold)}.acted.clamp{color:var(--warn)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+input[type=range]{width:100%;accent-color:var(--cold);height:32px}
+.val{font:600 22px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.m{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.m span{display:block;color:var(--dim);font-size:12px}
+.m strong{font:600 28px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.m small{display:block;color:var(--dim);font-size:11.5px;margin-top:2px}
+.m.wide{grid-column:1/-1}
+.good{color:var(--ok)}.bad{color:var(--hot)}.warn{color:var(--warn)}
+.ch{display:grid;grid-template-columns:12px minmax(0,1fr) auto;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.ch:last-child{border-bottom:0}
+.dot{width:10px;height:10px;border-radius:50%;background:#6b7a7e;box-shadow:0 0 8px currentColor}
+.ch small{display:block;color:var(--dim);font-size:12px}
+.ch button{min-height:36px;padding:4px 12px}
+#log,#rlog{list-style:none;margin:0;padding:0;font-size:13px}
+#log li,#rlog li{padding:6px 0;border-bottom:1px solid var(--line);color:#cfdcde}
+#log li time,#rlog li time{color:var(--dim);margin-right:6px;font-variant-numeric:tabular-nums}
+#rlog li time{display:block;margin:0}
+#rlog li small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
+#rlog li.on small{color:var(--cold)}#rlog li.clamp small{color:var(--warn)}
+#rlog li:first-child{color:var(--ink)}
+.note{color:var(--dim);font-size:12.5px;margin-top:14px}
+.note a,.runline a,.honest a{color:var(--cold)}
+.err{position:absolute;inset:0;z-index:2;display:none;place-items:center;text-align:center;padding:24px;color:var(--dim)}
+@media(max-width:760px){
+.stage{height:auto;min-height:0}
+.view{position:relative;height:62vh;min-height:380px}
+.panel{position:static;width:auto;border-radius:0;border-left:0;border-right:0}
+.title p{display:none}.views{right:auto;left:12px;top:54px;bottom:auto;justify-content:flex-start}.views button{min-height:36px;padding:4px 10px}.bar,.ticks{width:180px}.banner{top:auto;bottom:70px}
+}
+@media(prefers-reduced-motion:reduce){.view.alarm::after{animation:none}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="view" id="view">
+    <canvas id="c" aria-label="3D model of a data hall with racks, cooling units and chillers"></canvas>
+    <div class="title">
+      <h1>Data Hall Live</h1>
+      <p>Drag to orbit, scroll to zoom. Click a chiller to trip it.</p>
+    </div>
+    <div class="banner" id="banner">Chiller tripped</div>
+    <div class="views" role="group" aria-label="Camera view">
+      <button data-v="orbit" aria-pressed="true">Orbit</button>
+      <button data-v="fly" aria-pressed="false">Fly through</button>
+      <button data-v="top" aria-pressed="false">Top</button>
+      <button data-v="plant" aria-pressed="false">Plant</button>
+    </div>
+    <div class="legend">Rack inlet temperature (illustrative)
+      <div class="bar"></div>
+      <div class="ticks"><span>64°F</span><span>77°F</span><span>86°F</span></div>
+      ASHRAE recommended max inlet: 80.6°F
+    </div>
+    <div id="labels"></div>
+    <div class="err" id="err">This page needs WebGL to draw the hall. Try a current desktop browser. Replay a real run still works in the panel.</div>
+  </div>
+  <aside class="panel" aria-label="Controls">
+    <h2>Cooling control</h2>
+    <div class="seg" role="group" aria-label="Control mode">
+      <button id="mBase" aria-pressed="false">Baseline</button>
+      <button id="mSmart" aria-pressed="true">Smart supervisor</button>
+      <button id="mReplay" class="full" aria-pressed="false">Replay a real run</button>
+    </div>
+    <p class="honest">Replay shows real decisions and savings from a recorded Hyperbolic run: Claude making the hourly calls on batteries, hot water tanks and cooling for three buildings in the CityLearn simulator. The hall, rack temperatures and chillers are an illustrative scene; no run value drives them.</p>
+    <p class="status" id="replayStatus" role="status"></p>
+
+    <div id="replayBox" hidden>
+      <p class="runline" id="runLine"></p>
+      <div class="transport" role="group" aria-label="Replay playback">
+        <button id="rPlay" type="button">Pause</button>
+        <button type="button" data-speed="1" aria-pressed="true">1 h/s</button>
+        <button type="button" data-speed="4" aria-pressed="false">4 h/s</button>
+        <button type="button" data-speed="24" aria-pressed="false">24 h/s</button>
+      </div>
+      <input type="range" id="rHour" min="0" max="0" value="0" aria-label="Hour of the run">
+      <div class="row"><span class="when" id="rTime">-</span><span class="acted" id="rAct"></span></div>
+      <h2>From the run, this hour</h2>
+      <div class="grid">
+        <div class="m"><span>Baseline cost</span><strong id="rBase">-</strong></div>
+        <div class="m"><span>Claude's cost</span><strong id="rModel">-</strong></div>
+      </div>
+      <h2>From the run, so far this month</h2>
+      <div class="grid">
+        <div class="m"><span>Baseline cost</span><strong id="rCumBase">-</strong></div>
+        <div class="m"><span>Claude's cost</span><strong id="rCumModel">-</strong></div>
+        <div class="m wide"><span>Saved so far</span><strong id="rSaved">-</strong><small>CityLearn's hourly cost, summed over the three buildings</small></div>
+        <div class="m"><span>Baseline grid import</span><strong id="rGridBase">-</strong></div>
+        <div class="m"><span>Claude's grid import</span><strong id="rGridModel">-</strong></div>
+        <div class="m wide"><span>CityLearn score for the whole month</span><strong id="rScore">-</strong><small id="rScoreNote">cost_total, the mean over the buildings of each one's cost against the baseline (1.000000). It is CityLearn's own KPI, so it differs from the summed dollars.</small></div>
+      </div>
+    </div>
+
+    <div id="sceneNow">
+      <h2>IT load (illustrative scene)</h2>
+      <div class="row"><input type="range" id="load" min="20" max="100" value="70" aria-label="IT load percent"><span class="val" id="loadV">70%</span></div>
+      <h2>Right now (illustrative scene)</h2>
+      <div class="grid">
+        <div class="m"><span>PUE</span><strong id="pue">-</strong></div>
+        <div class="m"><span>Worst rack inlet</span><strong id="inlet">-</strong></div>
+        <div class="m"><span>IT load</span><strong id="it">-</strong></div>
+        <div class="m"><span>Cooling power</span><strong id="cool">-</strong></div>
+        <div class="m wide"><span>Smart supervisor vs baseline, cooling energy</span><strong id="sav">-</strong></div>
+        <div class="m wide"><span>Energy saved since you opened this page (1 s = 1 min)</span><strong id="kwh">-</strong></div>
+      </div>
+    </div>
+    <h2>Chiller plant, 2 duty + 1 standby (illustrative scene)</h2>
+    <div id="chillers"></div>
+    <button id="reset" style="width:100%;margin-top:8px">Reset plant</button>
+    <h2 id="logTitle">Supervisor log</h2>
+    <ul id="log"></ul>
+    <ul id="rlog" hidden></ul>
+    <p class="note" id="rlogKey" hidden>Each entry is the model's own reason for that hour, word for word. Actions are CityLearn's: a fraction of each device's capacity for the hour, minus to discharge. Kept the baseline means the model left CityLearn's no-control action in place.</p>
+    <p class="note">Baseline and Smart supervisor run a hand-written rule set on an illustrative hall, not real site data. In <a href="https://github.com/AddisonTech/Hyperbolic">Hyperbolic</a>, Claude is the supervisory controller for simulated buildings in CityLearn, scored against CityLearn's no-control baseline. The run behind the replay is recorded in the <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/CHANGELOG.md#0160-2026-11-15">0.16.0 release notes</a>; its data file is <a href="replay.json">replay.json</a>. <a href="../">Back to the replay viewer</a>.</p>
+  </aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const F=c=>c*9/5+32;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const view=$('view'),cv=$('c');
+const state={mode:'smart'};
+const hooks={};
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+
+// ---- replay of a recorded Hyperbolic run (works without WebGL) ----
+// Every value shown here is read from replay.json, which scripts/export_hall_replay.py writes from the
+// run's own files. Loaded text goes in with textContent only. Nothing here feeds the 3D scene's racks.
+const RP={data:null,failed:null,loading:null,idx:0,playing:false,speed:1,acc:0,pulse:0,last:0};
+const COLS=['time','reason','status','acted','asked','applied','base_cost','model_cost','base_grid','model_grid','cum_base_cost','cum_model_cost','cum_base_grid','cum_model_grid'];
+function validate(d){
+  if(!d||d.format!=='hyperbolic-hall-replay/1'||!d.steps||!d.run||!d.kpi||!d.totals)throw new Error('the run file is not in the expected format');
+  const n=d.steps.time.length;
+  if(!n||COLS.some(k=>!Array.isArray(d.steps[k])||d.steps[k].length!==n))throw new Error('the run file is incomplete');
+  return d;}
+RP.loading=fetch('replay.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+  .then(d=>{RP.data=validate(d);setupReplay();}).catch(e=>{RP.failed=e.message||String(e);});
+const DEV={cooling:'cooling',dhw:'hot water',battery:'battery'};
+const usd=v=>'$'+Number(v).toFixed(4),kwh=v=>Number(v).toFixed(3)+' kWh';
+function setupReplay(){const d=RP.data,r=d.run;
+  const line=$('runLine');line.textContent='';
+  line.append(el('strong',null,'Claude '+r.model),' ('+r.model_id+'), '+r.mode+', on CityLearn '+r.month_label+'. Recorded '+String(r.started_at).slice(0,10)+
+    (r.release?', Hyperbolic '+r.release:'')+'. '+r.hours+' hours, '+r.clamped_hours+' clamped by the safety envelope, '+r.fallback_hours+' fallback.');
+  const h=$('rHour');h.max=String(d.steps.time.length-1);
+  const k=d.kpi.model.cost_total,kb=d.kpi.baseline.cost_total;
+  $('rScore').textContent=k.toFixed(6)+' vs '+kb.toFixed(6);
+  $('rScore').className=k<kb?'good':'bad';
+  $('rScoreNote').textContent='cost_total, '+((kb-k)/kb*100).toFixed(2)+'% '+(k<kb?'lower':'higher')+' than the baseline: the mean over the buildings of each one\'s cost against the baseline. It is CityLearn\'s own KPI, so it differs from the summed dollars.';}
+function actionText(d,i){const s=d.steps,a=s.asked[i],parts=[];
+  a.forEach((row,b)=>row.forEach((v,j)=>{if(v!=null)parts.push(String(d.buildings[b]).replace('Building_','B')+' '+DEV[d.devices[j]]+' '+v);}));
+  if(!parts.length)return 'Kept the baseline action.';
+  if(!s.acted[i])return 'Asked: '+parts.join(', ')+', the same as the baseline action.';
+  return 'Asked: '+parts.join(', ')+(s.status[i]==='clamped'?'. The safety envelope clamped it.':'.');}
+function rClass(s,i){return s.acted[i]?(s.status[i]==='clamped'?'clamp':'on'):'';}
+function renderReplay(pulse){const d=RP.data;if(!d)return;const s=d.steps,i=RP.idx;
+  $('rHour').value=String(i);$('rHour').setAttribute('aria-valuetext',s.time[i]);
+  $('rTime').textContent=s.time[i];
+  const ra=$('rAct');ra.className='acted '+rClass(s,i);
+  ra.textContent=s.acted[i]?(s.status[i]==='clamped'?'Acted, clamped':'Claude acted'):'Kept the baseline';
+  $('rBase').textContent=usd(s.base_cost[i]);$('rModel').textContent=usd(s.model_cost[i]);
+  $('rModel').className=s.model_cost[i]<s.base_cost[i]?'good':s.model_cost[i]>s.base_cost[i]?'bad':'';
+  const cb=s.cum_base_cost[i],cm=s.cum_model_cost[i];
+  $('rCumBase').textContent=usd(cb);$('rCumModel').textContent=usd(cm);
+  const sv=$('rSaved');const diff=cb-cm;
+  sv.textContent=(diff>=0?'':'-')+'$'+Math.abs(diff).toFixed(4)+(cb>0?' ('+(diff/cb*100).toFixed(1)+'%)':'');sv.className=diff>=0?'good':'bad';
+  $('rGridBase').textContent=kwh(s.cum_base_grid[i]);$('rGridModel').textContent=kwh(s.cum_model_grid[i]);
+  const lg=$('rlog');lg.textContent='';
+  for(let j=i;j>=Math.max(0,i-7);j--){const li=el('li',rClass(s,j));li.append(el('time',null,s.time[j]+' decision'),el('span',null,s.reason[j]),el('small',null,actionText(d,j)));lg.append(li);}
+  if(pulse&&s.acted[i])RP.pulse=1;}
+function setIdx(i,pulse){const d=RP.data;if(!d)return;RP.idx=clamp(i,0,d.steps.time.length-1);renderReplay(pulse);}
+function setPlaying(p){RP.playing=p;RP.acc=0;const b=$('rPlay');
+  b.textContent=p?'Pause':(RP.data&&RP.idx>=RP.data.steps.time.length-1?'Restart':'Play');}
+$('rPlay').addEventListener('click',()=>{if(!RP.data)return;if(!RP.playing&&RP.idx>=RP.data.steps.time.length-1)setIdx(0,true);setPlaying(!RP.playing);});
+document.querySelectorAll('.transport [data-speed]').forEach(b=>b.addEventListener('click',()=>{RP.speed=+b.dataset.speed;
+  document.querySelectorAll('.transport [data-speed]').forEach(x=>x.setAttribute('aria-pressed',x===b));}));
+$('rHour').addEventListener('input',e=>{setIdx(+e.target.value,true);});
+RP.last=performance.now();
+setInterval(()=>{const now=performance.now(),dt=Math.min(0.5,(now-RP.last)/1000);RP.last=now;
+  if(state.mode!=='replay'||!RP.playing||!RP.data)return;
+  RP.acc+=dt*RP.speed;const n=RP.data.steps.time.length;let moved=false;
+  while(RP.acc>=1&&RP.idx<n-1){RP.acc-=1;RP.idx++;moved=true;}
+  if(moved)setIdx(RP.idx,true);
+  if(RP.idx>=n-1)setPlaying(false);},50);
+
+function showMode(m){state.mode=m;
+  $('mBase').setAttribute('aria-pressed',m==='base');$('mSmart').setAttribute('aria-pressed',m==='smart');$('mReplay').setAttribute('aria-pressed',m==='replay');
+  const rp=m==='replay';$('replayBox').hidden=!rp;$('sceneNow').hidden=rp;$('log').hidden=rp;$('rlog').hidden=!rp;$('rlogKey').hidden=!rp;
+  $('logTitle').textContent=rp&&RP.data?'Supervisor log: Claude '+RP.data.run.model+', from the run':'Supervisor log';
+  if(rp){renderReplay(true);setPlaying(RP.idx<RP.data.steps.time.length-1);}else setPlaying(false);
+  if(hooks.onMode)hooks.onMode(m);}
+function setMode(m){
+  if(m!=='replay'){$('replayStatus').textContent='';showMode(m);return;}
+  if(RP.data){$('replayStatus').textContent='';showMode('replay');return;}
+  if(RP.failed){$('replayStatus').textContent='Could not load the run file ('+RP.failed+'), so the built-in rule set stays in control.';showMode('smart');return;}
+  $('replayStatus').textContent='Loading the run...';
+  RP.loading.then(()=>{if(RP.data){$('replayStatus').textContent='';showMode('replay');}
+    else{$('replayStatus').textContent='Could not load the run file ('+RP.failed+'), so the built-in rule set stays in control.';showMode('smart');}});}
+$('mBase').addEventListener('click',()=>setMode('base'));$('mSmart').addEventListener('click',()=>setMode('smart'));$('mReplay').addEventListener('click',()=>setMode('replay'));
+
+// ---- the illustrative 3D hall ----
+let ok=typeof THREE!=='undefined'&&THREE.OrbitControls;
+let renderer;
+if(ok){try{renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'});}catch(e){ok=false;}}
+if(!ok){$('err').style.display='grid';}
+else{
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x06090b);
+scene.fog=new THREE.FogExp2(0x06090b,0.032);
+const cam=new THREE.PerspectiveCamera(45,1,0.1,120);
+const HOME=new THREE.Vector3(13.5,9,14);
+const ctl=new THREE.OrbitControls(cam,cv);
+ctl.target.set(2.4,0.8,0);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI*0.48;ctl.minDistance=5;ctl.maxDistance=32;
+ctl.autoRotateSpeed=0.3;
+let tw=null,camMode='orbit',flyU=0;cam.position.set(2,26,34);
+ctl.addEventListener('start',()=>{ctl.autoRotate=false;tw=null;});
+scene.add(new THREE.HemisphereLight(0x7f98a6,0x06090b,0.5));
+const key=new THREE.DirectionalLight(0xbfd8ff,0.35);key.position.set(6,12,5);scene.add(key);
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const std=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6,metalness:.25},o));
+function box(w,h,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);scene.add(m);return m;}
+function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);return t;}
+// mirror floor, darkened, with grid
+if(THREE.Reflector){const mir=new THREE.Reflector(new THREE.PlaneGeometry(30,18),{clipBias:0.003,textureWidth:1024,textureHeight:1024,color:0x5a6a72});
+  mir.rotation.x=-Math.PI/2;mir.position.set(1.5,0,0);scene.add(mir);}
+const fl=new THREE.Mesh(new THREE.PlaneGeometry(30,18),new THREE.MeshBasicMaterial({color:0x070c0f,transparent:true,opacity:.8}));
+fl.rotation.x=-Math.PI/2;fl.position.set(1.5,0.002,0);scene.add(fl);
+const grid=new THREE.GridHelper(17,28,0x1c4250,0x12242c);grid.position.y=0.004;scene.add(grid);
+const tileMat=new THREE.MeshBasicMaterial({color:0x5ccfe6,transparent:true,opacity:.25,blending:THREE.AdditiveBlending,depthWrite:false});
+[-4.4,0,4.4].forEach(z=>{const t=new THREE.Mesh(new THREE.PlaneGeometry(7.2,0.9),tileMat);t.rotation.x=-Math.PI/2;t.position.set(0,0.01,z);scene.add(t);});
+const wallMat=std(0x111a1f,{transparent:true,opacity:.6});
+box(16,3.4,0.12,wallMat,0,1.7,-5.6);box(0.12,3.4,11.2,wallMat,-8,1.7,0);box(0.15,0.4,11.2,std(0x1a262c),7.6,0.2,0);
+// racks: two contained hot aisle pods, cold aisles at 0 and +/-4.4
+const rowZ=[-3.3,-1.1,1.1,3.3],dir=[-1,1,-1,1];
+const faceTex=canvasTex(64,256,(g,w,h)=>{g.fillStyle='#101418';g.fillRect(0,0,w,h);
+  for(let i=0;i<22;i++){const y=6+i*11;g.fillStyle=i%5===0?'#3a4a52':'#e6eef0';g.fillRect(4,y,w-8,8);g.fillStyle='#101418';for(let x=8;x<w-8;x+=4)g.fillRect(x,y+2,2,4);}});
+const racks=[],rackPos=[];const bodyMat=std(0x14191c,{metalness:.6,roughness:.35});
+const ledPos=[],ledCol=[];
+rowZ.forEach((z,r)=>{for(let i=0;i<12;i++){const x=-3.3+i*0.6;
+  box(0.56,2.0,1.0,bodyMat,x,1.0,z);
+  const fm=new THREE.MeshBasicMaterial({color:0x2f8cff,map:faceTex});
+  const f=new THREE.Mesh(new THREE.PlaneGeometry(0.48,1.84),fm);
+  const fz=z+dir[r]*0.506;f.position.set(x,1.0,fz);f.rotation.y=dir[r]>0?0:Math.PI;scene.add(f);racks.push(fm);rackPos.push([x,z,dir[r]]);
+  for(let k=0;k<10;k++){ledPos.push(x-0.2+Math.random()*0.06,0.25+k*0.165,fz+dir[r]*0.012);ledCol.push(0,0,0);}}});
+const ledG=new THREE.BufferGeometry();ledG.setAttribute('position',new THREE.Float32BufferAttribute(ledPos,3));ledG.setAttribute('color',new THREE.Float32BufferAttribute(ledCol,3));
+const dotTex=canvasTex(32,32,(g)=>{const r=g.createRadialGradient(16,16,0,16,16,16);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.35,'rgba(255,255,255,.8)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,32,32);});
+const leds=new THREE.Points(ledG,new THREE.PointsMaterial({size:0.05,vertexColors:true,map:dotTex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));scene.add(leds);
+// hot aisle containment: glass roofs, doors, inner heat glow
+const roofMat=std(0xdfe9ec,{transparent:true,opacity:.1,metalness:.9,roughness:.1});
+const glowMat=[];
+[-2.2,2.2].forEach(z=>{box(7.4,0.04,1.2,roofMat,0,2.06,z);[-3.72,3.72].forEach(x=>box(0.04,2.06,1.2,roofMat,x,1.03,z));
+  const gm=new THREE.MeshBasicMaterial({color:0xff5a36,transparent:true,opacity:.12,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide});
+  const p=new THREE.Mesh(new THREE.PlaneGeometry(7.2,1.9),gm);p.position.set(0,1.0,z);scene.add(p);glowMat.push(gm);});
+// CRAH units
+const crahPos=[[-6.2,-2.2],[-6.2,2.2],[6.2,-2.2],[6.2,2.2]];
+const grille=[];
+crahPos.forEach(([x,z])=>{box(0.9,2.1,1.6,std(0xb9c5ca,{roughness:.45}),x,1.05,z);
+  const g=new THREE.MeshBasicMaterial({color:0x5ccfe6});const s=new THREE.Mesh(new THREE.PlaneGeometry(0.7,1.3),g);
+  s.position.set(x+(x<0?0.452:-0.452),0.75,z);s.rotation.y=x<0?Math.PI/2:-Math.PI/2;scene.add(s);grille.push(g);});
+// chiller yard
+box(2.8,0.12,10,std(0x1d2a30),10.2,0.06,0);
+const chMeshes=[],fans=[],lamps=[],beacons=[];
+[-3,0,3].forEach((z,i)=>{const b=box(1.9,1.2,1.5,std(0x8fa2a9,{roughness:.4}),10.2,0.72,z);b.userData.i=i;chMeshes.push(b);
+  const fn=[];[-0.45,0.45].forEach(dz=>{const d=new THREE.Mesh(new THREE.CylinderGeometry(0.33,0.33,0.06,24),std(0x0e1316));d.position.set(10.2,1.35,z+dz);scene.add(d);
+    const bl=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.02,0.09),std(0x4b5a60));bl.position.set(10.2,1.39,z+dz);scene.add(bl);fn.push(bl);});
+  fans.push(fn);
+  const lm=new THREE.MeshBasicMaterial({color:0x46d39a});const l=new THREE.Mesh(new THREE.SphereGeometry(0.1,14,10),lm);l.position.set(9.2,1.2,z);scene.add(l);lamps.push(lm);
+  const bc=new THREE.PointLight(0xff2a1a,0,5);bc.position.set(10.2,1.9,z);scene.add(bc);beacons.push(bc);});
+const alarmL=new THREE.PointLight(0xff2a1a,0,18);alarmL.position.set(0,3.2,0);scene.add(alarmL);
+const coldL=[0,-4.4,4.4].map(z=>{const l=new THREE.PointLight(0x5ccfe6,0.5,6);l.position.set(0,1.0,z);scene.add(l);return l;});
+const hotL=[-2.2,2.2].map(z=>{const l=new THREE.PointLight(0xff5a36,0.4,5);l.position.set(0,1.2,z);scene.add(l);return l;});
+// piping with glowing flow
+const supMat=std(0x1d5fb8,{roughness:.3,metalness:.5}),retMat=std(0xb8481f,{roughness:.3,metalness:.5});
+function pipe(a,b,r,mat){const v=new THREE.Vector3().subVectors(b,a);const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,v.length(),12),mat);
+  m.position.copy(a).addScaledVector(v,0.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.clone().normalize());scene.add(m);}
+function poly(p){const L=[0];for(let i=1;i<p.length;i++)L.push(L[i-1]+p[i].distanceTo(p[i-1]));return {p,L};}
+function along(P,u,out){const d=u*P.L[P.L.length-1];let i=1;while(i<P.L.length-1&&P.L[i]<d)i++;
+  const t=(d-P.L[i-1])/Math.max(P.L[i]-P.L[i-1],1e-6);return out.lerpVectors(P.p[i-1],P.p[i],t);}
+const paths=[];
+crahPos.forEach(([x,z])=>{
+  const s=[V(10.2,1.3,z<0?-3:3),V(10.2,2.8,z<0?-3:3),V(10.2,2.8,-5.0),V(x,2.8,-5.0),V(x,2.8,z),V(x,2.12,z)];
+  const r=[V(x+0.25,2.12,z),V(x+0.25,3.05,z),V(x+0.25,3.05,-5.25),V(10.5,3.05,-5.25),V(10.5,3.05,0),V(10.5,1.3,0)];
+  [[s,0],[r,1]].forEach(([p,k])=>{for(let i=0;i<p.length-1;i++)pipe(p[i],p[i+1],0.075,k?retMat:supMat);
+    const P=poly(p);P.k=k;P.u=Math.random();P.bm=new THREE.MeshBasicMaterial({color:k?0xff8a5a:0x7fd0ff});P.beads=[];
+    for(let j=0;j<14;j++){const m=new THREE.Mesh(new THREE.SphereGeometry(0.06,8,6),P.bm);scene.add(m);P.beads.push(m);}paths.push(P);});});
+// airflow loop: tile, rack, hot aisle, plenum, CRAH, under floor, back
+const NA=1100,air=[],aPos=new Float32Array(NA*3),aCol=new Float32Array(NA*3);
+for(let n=0;n<NA;n++){const ri=n%48,[x,z,f]=rackPos[ri];const y=0.25+Math.random()*1.55,jx=x+(Math.random()-0.5)*0.4;
+  const cz=crahPos.reduce((b,c)=>Math.hypot(c[0]-jx,c[1]-z)<Math.hypot(b[0]-jx,b[1]-z)?c:b);
+  const p=[V(jx,-0.2,z+f*0.95),V(jx,0.05,z+f*0.95),V(jx,y,z+f*0.75),V(jx,y,z+f*0.5),V(jx,y,z-f*0.5),V(jx,1.95,z-f*1.05),V(jx,2.55,z-f*1.05),
+    V(cz[0]+(cz[0]<0?0.3:-0.3),2.55,cz[1]),V(cz[0],2.1,cz[1]),V(cz[0],-0.2,cz[1]),V(jx,-0.2,z+f*0.95)];
+  const P=poly(p);P.ri=ri;P.u=Math.random();P.sp=0.9+Math.random()*0.4;P.hotAt=P.L[4]/P.L[P.L.length-1];P.backAt=P.L[8]/P.L[P.L.length-1];air.push(P);}
+const aG=new THREE.BufferGeometry();aG.setAttribute('position',new THREE.BufferAttribute(aPos,3));aG.setAttribute('color',new THREE.BufferAttribute(aCol,3));
+const airPts=new THREE.Points(aG,new THREE.PointsMaterial({size:0.1,vertexColors:true,map:dotTex,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false}));scene.add(airPts);
+// night sky and building outline
+{const sp=[];for(let i=0;i<700;i++){const a=Math.random()*Math.PI*2,e=Math.random()*1.3+0.05,r=90;sp.push(Math.cos(a)*Math.cos(e)*r,Math.sin(e)*r,Math.sin(a)*Math.cos(e)*r);}
+const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
+scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0x9fb8c8,size:1.6,sizeAttenuation:false,fog:false,transparent:true,opacity:.8})));}
+const shell=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(16,3.4,11.2)),new THREE.LineBasicMaterial({color:0x2aa3c2,transparent:true,opacity:.55}));shell.position.set(0,1.7,0);scene.add(shell);
+// holographic load columns above each rack
+const bars=rackPos.map(([x,z])=>{const m=new THREE.Mesh(new THREE.BoxGeometry(0.34,1,0.34),new THREE.MeshBasicMaterial({color:0x5ccfe6,transparent:true,opacity:.28,blending:THREE.AdditiveBlending,depthWrite:false}));m.position.set(x,2.5,z);scene.add(m);return m;});
+// supervisor core with command links
+const COREP=V(0,5.4,0);
+const coreMat=new THREE.MeshBasicMaterial({color:0x5ccfe6,wireframe:true});const core=new THREE.Mesh(new THREE.IcosahedronGeometry(0.6,1),coreMat);core.position.copy(COREP);scene.add(core);
+const coreInMat=new THREE.MeshBasicMaterial({color:0x9fefff});const coreIn=new THREE.Mesh(new THREE.SphereGeometry(0.2,16,12),coreInMat);coreIn.position.copy(COREP);scene.add(coreIn);
+const linkMat=new THREE.LineBasicMaterial({color:0x5ccfe6,transparent:true,opacity:.28});
+const links=[...crahPos.map(([x,z])=>V(x,2.15,z)),...[-3,0,3].map(z=>V(10.2,1.45,z))].map(to=>{scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([COREP,to]),linkMat));
+  const dot=new THREE.Mesh(new THREE.SphereGeometry(0.07,8,6),new THREE.MeshBasicMaterial({color:0xcff6ff}));scene.add(dot);return {to,dot,u:Math.random()};});
+// trip shockwave and scan sweep
+const shockMat=new THREE.MeshBasicMaterial({color:0xff4b3a,transparent:true,opacity:0,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
+const shock=new THREE.Mesh(new THREE.RingGeometry(0.92,1,64),shockMat);shock.rotation.x=-Math.PI/2;shock.visible=false;scene.add(shock);let shockT=9;
+const scan=new THREE.Mesh(new THREE.PlaneGeometry(11.2,3.4),new THREE.MeshBasicMaterial({color:0x5ccfe6,transparent:true,opacity:.07,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false}));scan.rotation.y=Math.PI/2;scan.position.y=1.7;scan.visible=false;scene.add(scan);
+const curve=new THREE.CatmullRomCurve3([V(-6.6,1.3,0),V(-3,1.25,0),V(3,1.25,0),V(6.8,1.5,0),V(8.6,2.6,-1.6),V(10.5,4.2,-5.5),V(5,7.5,-8.5),V(-3,7,-6.5),V(-6.8,4.5,-2.5),V(-7.1,2.2,-0.3)],true,'catmullrom',0.5);
+// bloom
+let composer=null,bloom=null;
+if(THREE.EffectComposer&&THREE.UnrealBloomPass){composer=new THREE.EffectComposer(renderer);composer.addPass(new THREE.RenderPass(scene,cam));
+  bloom=new THREE.UnrealBloomPass(new THREE.Vector2(512,512),0.95,0.55,0.2);composer.addPass(bloom);}
+// labels, built with textContent
+const labels=$('labels');
+function setLbl(o,bold,rest){if(o.b===bold&&o.t===rest)return;o.b=bold;o.t=rest;o.e.textContent='';
+  if(bold){o.e.append(el('b',null,bold));if(rest)o.e.append(' ');}if(rest)o.e.append(rest);}
+function lbl(bold,rest,pos){const e=el('div','lbl');labels.appendChild(e);const o={e,pos};setLbl(o,bold,rest);return o;}
+const AL=[lbl('','Hot aisle, contained',V(-1.9,2.4,-2.2)),lbl('','Cold aisle',V(-2.6,2.3,0)),lbl('','Hot aisle, contained',V(-1.9,2.4,2.2))];
+const chL=[-3,0,3].map(z=>lbl('','',V(10.2,2.15,z)));
+const supL=lbl('','',V(0,6.35,0));
+// ---- illustrative simulation ----
+const ch=[{n:'CH-1',st:'run',t:0},{n:'CH-2',st:'run',t:0},{n:'CH-3',st:'standby',t:0}];
+const CAP=350,TARGET=25.5;
+let pct=0.7,simMin=0,saved=0,lastLog=0,lastSat=21;
+const S={smart:{mode:'smart',sat:21,fan:.7,chws:12,dT:0},base:{mode:'base',sat:18,fan:1,chws:7,dT:0}};
+const recirc=(d,f)=>clamp((d*1.08-f)/(d+0.05),0,0.7);
+function loads(t){const c=0.5+0.42*Math.sin(t*0.05);const w=[];
+  for(let i=0;i<48;i++){const u=i/47;w.push(0.8+0.4*Math.exp(-((u-c)**2)/0.02)+0.08*Math.sin(i*1.7+t*0.3));}
+  const mean=w.reduce((a,b)=>a+b,0)/48;return w.map(x=>clamp(12*pct*x/mean,0.5,15));}
+function capacity(){return ch.reduce((a,c)=>a+(c.st==='run'?CAP:c.st==='starting'?CAP*clamp((c.t-4)/6,0,1):0),0);}
+function step(m,ld,cap,dt){
+  const d=ld.map(l=>l/13.5),dmax=Math.max(...d),it=ld.reduce((a,b)=>a+b,0);
+  const short=(it+4*7.5*m.fan**3)>cap;
+  let fT,sT,cT;
+  if(m.mode==='base'||short){fT=1;sT=18;cT=7;}
+  else{fT=clamp(dmax*0.98,0.45,1);const rm=Math.max(...d.map(x=>recirc(x,fT)));sT=clamp(TARGET-0.6-rm*11,17,24);cT=clamp(sT-8,7,15);}
+  m.fan+=clamp(fT-m.fan,-0.25*dt,0.25*dt);m.sat+=clamp(sT-m.sat,-0.6*dt,0.6*dt);m.chws+=clamp(cT-m.chws,-0.6*dt,0.6*dt);
+  const fan=4*7.5*m.fan**3,Q=it+fan,def=Math.max(0,(Q-cap)/Math.max(cap,1));
+  m.dT+=((def>0?Math.min(def*50,14):0)-m.dT)*dt/(def>0?6:4);
+  const satE=m.sat+m.dT,inl=d.map(x=>satE+0.6+recirc(x,m.fan)*11);
+  const cop=4.2*(1+0.035*(m.chws-7)),chk=Math.min(Q,cap)/cop,cool=fan+chk+10,over=0.06*it+15;
+  return {it,cool,pue:(it+cool+over)/it,inl,max:Math.max(...inl),satE,short:def>0};}
+function log(t){const li=document.createElement('li');const tm=document.createElement('time');const T=14*60+simMin;
+  tm.textContent=String(Math.floor(T/60)%24).padStart(2,'0')+':'+String(Math.floor(T)%60).padStart(2,'0');
+  li.append(tm,document.createTextNode(t));const lg=$('log');lg.prepend(li);while(lg.children.length>7)lg.lastChild.remove();}
+function trip(i){const c=ch[i];
+  if(c.st==='run'||c.st==='starting'){c.st='tripped';log(c.n+' tripped.');shock.position.set(10.2,0.03,[-3,0,3][i]);shockT=0;
+    const sb=ch.find(x=>x.st==='standby');if(sb){sb.st='starting';sb.t=0;log(sb.n+' starting from standby.');}
+    else log('No standby left. Plant is short on capacity.');}
+  else if(c.st==='tripped'){c.st='standby';log(c.n+' reset, back to standby.');}
+  drawCh();}
+const stTxt={run:'Running',starting:'Starting up',tripped:'Tripped',standby:'Standby'},stCol={run:'#46d39a',starting:'#ffb347',tripped:'#ff5a36',standby:'#6b7a7e'};
+function drawCh(){const bx=$('chillers');bx.textContent='';
+  ch.forEach((c,i)=>{const r=document.createElement('div');r.className='ch';
+    const dot=document.createElement('span');dot.className='dot';dot.style.background=stCol[c.st];dot.style.color=stCol[c.st];
+    const tx=document.createElement('div');const nm=document.createElement('strong');nm.textContent=c.n;const sm=document.createElement('small');sm.textContent=stTxt[c.st];tx.append(nm,sm);
+    const b=document.createElement('button');b.textContent=c.st==='tripped'?'Reset':'Trip';b.disabled=c.st==='standby';if(b.disabled)b.style.opacity=.4;
+    b.addEventListener('click',()=>trip(i));r.append(dot,tx,b);bx.append(r);});
+  const tr=ch.filter(c=>c.st==='tripped'),st=ch.find(c=>c.st==='starting');
+  view.classList.toggle('alarm',tr.length>0);
+  $('banner').textContent=tr.length?('ALARM: '+tr.map(c=>c.n).join(', ')+' tripped'+(st?'. '+st.n+' starting':'')):'';}
+$('reset').addEventListener('click',()=>{ch[0].st='run';ch[1].st='run';ch[2].st='standby';ch.forEach(c=>c.t=0);log('Plant reset: CH-1 and CH-2 running, CH-3 standby.');drawCh();});
+hooks.onMode=m=>{if(m==='smart')log('Smart supervisor in control.');else if(m==='base')log('Baseline control: fixed 64°F supply air, fans at 100%, 45°F chilled water.');};
+$('load').addEventListener('input',e=>{pct=e.target.value/100;$('loadV').textContent=e.target.value+'%';});
+const stops=[[18,0x2f8cff],[22,0x3fd1c7],[25,0xe8f0f0],[27,0xffb347],[30,0xff4b3a]].map(([t,c])=>[t,new THREE.Color(c)]);
+function tcol(t,out){if(t<=stops[0][0])return out.copy(stops[0][1]);for(let i=1;i<stops.length;i++)if(t<=stops[i][0]){const a=stops[i-1],b=stops[i];return out.copy(a[1]).lerp(b[1],(t-a[0])/(b[0]-a[0]));}return out.copy(stops[stops.length-1][1]);}
+// picking
+const ray=new THREE.Raycaster(),mp=new THREE.Vector2();let down=null;
+function setMp(e){const r=cv.getBoundingClientRect();mp.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mp,cam);}
+cv.addEventListener('pointerdown',e=>{if(camMode==='fly')setView('orbit');down=[e.clientX,e.clientY];});
+cv.addEventListener('pointerup',e=>{if(!down)return;const moved=Math.hypot(e.clientX-down[0],e.clientY-down[1]);down=null;if(moved>6)return;
+  setMp(e);const hit=ray.intersectObjects(chMeshes)[0];if(hit)trip(hit.object.userData.i);});
+cv.addEventListener('pointermove',e=>{setMp(e);cv.style.cursor=ray.intersectObjects(chMeshes).length?'pointer':'';});
+function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;
+  cam.filmOffset=w>760?(185/w)*cam.getFilmWidth():0;cam.updateProjectionMatrix();if(composer){composer.setSize(w,h);}}
+const ro=new ResizeObserver(resize);ro.observe(view);resize();
+if(cam.aspect<1)HOME.sub(ctl.target).multiplyScalar(1.45).add(ctl.target);
+const TGT=ctl.target.clone(),av2=V();
+function goTo(p,t,dur,auto){tw={p0:cam.position.clone(),p1:p.clone(),t0:ctl.target.clone(),t1:t.clone(),k:0,dur,auto};}
+function setView(v){camMode=v==='fly'?'fly':'orbit';ctl.enabled=camMode!=='fly';ctl.autoRotate=false;tw=null;
+  if(v==='orbit')goTo(HOME,TGT,1.6,true);if(v==='top')goTo(V(2.4,23,0.01),V(2.4,0,0),1.6,false);if(v==='plant')goTo(V(15.5,4.2,6.5),V(9.5,0.9,0),1.6,false);
+  document.querySelectorAll('.views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));}
+document.querySelectorAll('.views button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.v)));
+if(reduce)cam.position.copy(HOME);else goTo(HOME,TGT,3.5,true);
+drawCh();log('Smart supervisor in control.');
+const tmpC=new THREE.Color(),hotC=new THREE.Color(),pv=V(),av=V(),white=new THREE.Color(0xffffff);
+const ledA=ledG.attributes.color,aPA=aG.attributes.position,aCA=aG.attributes.color;
+let last=performance.now(),uiT=0,R0=null;
+function frame(now){const dt=clamp((now-last)/1000,0,0.05);last=now;simMin+=dt;
+  if(tw){tw.k=Math.min(1,tw.k+dt/tw.dur);const e=1-Math.pow(1-tw.k,3);cam.position.lerpVectors(tw.p0,tw.p1,e);ctl.target.lerpVectors(tw.t0,tw.t1,e);if(tw.k>=1){ctl.autoRotate=!!tw.auto&&!reduce;tw=null;}}
+  if(camMode==='fly'){flyU=(flyU+dt/42)%1;curve.getPointAt(flyU,cam.position);curve.getPointAt((flyU+0.025)%1,av2);cam.lookAt(av2);}
+  ch.forEach(c=>{if(c.st==='starting'){c.t+=dt;if(c.t>=10){c.st='run';log(c.n+' online. Capacity restored.');drawCh();}}});
+  const ld=loads(simMin),cap=capacity();
+  // the scene's own rule set: baseline in Baseline mode, smart otherwise (replay never drives it)
+  const phys=state.mode==='base'?'base':'smart';
+  const rs=step(S.smart,ld,cap,dt),rb=step(S.base,ld,cap,dt),R=phys==='smart'?rs:rb,M=S[phys];R0=R;
+  saved+=Math.max(0,(rb.cool-rs.cool))*dt/60;
+  if(state.mode==='smart'&&simMin-lastLog>6&&!rs.short&&Math.abs(S.smart.sat-lastSat)>0.35){
+    log('Supply air '+F(lastSat).toFixed(1)+'°F to '+F(S.smart.sat).toFixed(1)+'°F, fans '+Math.round(S.smart.fan*100)+'%. Worst inlet '+F(rs.max).toFixed(1)+'°F.');lastSat=S.smart.sat;lastLog=simMin;}
+  if(rs.short&&state.mode==='smart'&&simMin-lastLog>8){log('Capacity short. Fans to 100%, supply air back to 64°F until the plant recovers.');lastLog=simMin;lastSat=S.smart.sat;}
+  // racks and LEDs
+  R.inl.forEach((t,i)=>{tcol(t,racks[i].color);racks[i].color.multiplyScalar(camMode==='fly'?0.6:0.9);});
+  for(let i=0;i<ledA.count;i++){if(Math.random()<0.04){const r=Math.floor(i/10),on=Math.random()<0.75,hot=R.inl[r]>27;
+    const c=!on?[0.05,0.05,0.05]:hot?[1,0.45,0.1]:(i%3?[0.2,1,0.55]:[0.25,0.7,1]);ledA.setXYZ(i,c[0]*1.6,c[1]*1.6,c[2]*1.6);}}ledA.needsUpdate=true;
+  tcol(R.satE,tmpC);grille.forEach(g=>g.color.copy(tmpC));
+  const inFly=camMode==='fly';if(bloom)bloom.strength+=((inFly?0.38:0.95)-bloom.strength)*Math.min(1,dt*3);tileMat.opacity=(0.08+0.25*M.fan)*(inFly?0.3:1);tileMat.color.copy(tmpC);coldL.forEach(l=>{l.color.copy(tmpC);l.intensity=0.25+0.5*M.fan;});
+  const ex=R.max+11;glowMat.forEach(g=>g.opacity=clamp((ex-30)/40,0.05,0.35));hotL.forEach(l=>l.intensity=clamp((ex-30)/10,0.2,1.4));
+  // airflow
+  const sp=(0.035+0.06*M.fan)*dt;
+  for(let n=0;n<NA;n++){const P=air[n];P.u=(P.u+sp*P.sp)%1;along(P,P.u,av);aPA.setXYZ(n,av.x,av.y,av.z);
+    let c;if(P.u<P.hotAt){c=tmpC;}else if(P.u<P.backAt){tcol(R.inl[P.ri]+9,hotC);c=hotC;}else{tcol(R.inl[P.ri]+6,hotC);hotC.multiplyScalar(0.55);c=hotC;}
+    const fade=av.y<0?0:1.4;aCA.setXYZ(n,c.r*fade,c.g*fade,c.b*fade);}
+  aPA.needsUpdate=true;aCA.needsUpdate=true;
+  const flow=cap/(2*CAP);
+  paths.forEach(P=>{P.u=(P.u+dt*0.06*(0.25+flow))%1;P.beads.forEach((b,j)=>along(P,(P.u+j/P.beads.length)%1,b.position));
+    if(P.k)P.bm.color.setHSL(0.04,1,clamp(0.5+(R.max-24)/30,0.4,0.72));});
+  // load columns, supervisor core, shockwave, scan
+  ld.forEach((l,i)=>{const hh=l*0.075;bars[i].scale.y=hh;bars[i].position.y=2.1+hh/2;bars[i].material.color.copy(racks[i].color);});
+  if(state.mode==='replay'&&RP.data){
+    // the core pulses on the hours the recorded model asked for an action; amber when the envelope clamped it
+    const s=RP.data.steps,i=RP.idx,acted=!!s.acted[i],cl=s.status[i]==='clamped';RP.pulse*=Math.exp(-dt*2.2);const p=RP.pulse;
+    core.rotation.y+=dt*(0.15+1.6*p);core.rotation.x+=dt*(0.08+0.8*p);
+    coreMat.color.set(acted?(cl?0xffb347:0x5ccfe6):0x39474d);coreInMat.color.set(acted?(cl?0xffd08a:0x9fefff):0x2a3539);
+    coreIn.scale.setScalar(0.7+0.75*p);core.scale.setScalar(1+0.18*p);
+    linkMat.opacity=0.05+0.4*p;links.forEach(k=>{k.u=(k.u+dt*0.55)%1;k.dot.visible=p>0.12;k.dot.position.lerpVectors(COREP,k.to,k.u);});
+    setLbl(supL,'Claude '+RP.data.run.model,acted?(cl?'acted, envelope clamped':'acted'):'kept the baseline');
+  }else{
+  core.scale.setScalar(1);
+  const sm=state.mode!=='base';core.rotation.y+=dt*(sm?0.9:0.12);core.rotation.x+=dt*(sm?0.5:0.08);
+  coreMat.color.set(sm?(rs.short?0xff8a5a:0x5ccfe6):0x39474d);coreInMat.color.set(sm?(rs.short?0xff5a36:0x9fefff):0x2a3539);coreIn.scale.setScalar(sm?1+0.18*Math.sin(now/280):0.7);
+  linkMat.opacity=sm?0.3:0.05;links.forEach(k=>{k.u=(k.u+dt*0.55)%1;k.dot.visible=sm;k.dot.position.lerpVectors(COREP,k.to,k.u);});
+  if(sm)setLbl(supL,'Supervisor','in control');else setLbl(supL,'','Supervisor idle');}
+  if(shockT<1.8){shockT+=dt;shock.visible=true;shock.scale.setScalar(1+shockT*9);shockMat.opacity=0.9*(1-shockT/1.8);}else shock.visible=false;
+  const sc=(simMin%14)/5;scan.visible=!reduce&&sc<1;scan.position.x=-8+16*sc;
+  // chillers, alarm
+  let anyTrip=false;
+  ch.forEach((c,i)=>{const on=c.st==='run'||(c.st==='starting'&&c.t>4);fans[i].forEach(f=>f.rotation.y+=on?dt*(c.st==='run'?16:8):0);
+    lamps[i].color.set(stCol[c.st]);const tr=c.st==='tripped';if(tr)anyTrip=true;
+    beacons[i].intensity=tr?(reduce?1.5:1.5+1.5*Math.sin(now/120)):0;
+    if(tr)lamps[i].color.multiplyScalar(0.4+0.6*Math.abs(Math.sin(now/180)));
+    setLbl(chL[i],c.n,{run:'running',starting:'starting',tripped:'TRIPPED',standby:'standby'}[c.st]);chL[i].e.classList.toggle('trip',tr);});
+  alarmL.intensity=anyTrip?(reduce?0.8:0.6+0.6*Math.sin(now/260)):0;
+  // labels
+  const w=view.clientWidth,h=view.clientHeight;
+  [...AL,...chL,supL].forEach(o=>{pv.copy(o.pos).project(cam);const vis=!(w<760&&AL.includes(o))&&pv.z<1&&Math.abs(pv.x)<1.05&&Math.abs(pv.y)<1.05;
+    o.e.style.display=vis?'':'none';if(vis)o.e.style.transform='translate('+((pv.x+1)/2*w)+'px,'+((1-pv.y)/2*h)+'px) translate(-50%,-50%)';});
+  uiT+=dt;if(uiT>0.25){uiT=0;
+    $('pue').textContent=R.pue.toFixed(2);
+    const mi=$('inlet');mi.textContent=F(R.max).toFixed(1)+'°F';mi.className=R.max>27?'bad':R.max>25.8?'warn':'';
+    $('it').textContent=Math.round(R.it)+' kW';$('cool').textContent=Math.round(R.cool)+' kW';
+    const p=(rb.cool-rs.cool)/rb.cool*100,sv=$('sav');sv.textContent=(p>=0?'-':'+')+Math.abs(p).toFixed(1)+'%';sv.className=p>=0?'good':'bad';
+    $('kwh').textContent=saved.toFixed(1)+' kWh';}
+  if(camMode!=='fly')ctl.update();if(composer)composer.render();else renderer.render(scene,cam);requestAnimationFrame(frame);}
+requestAnimationFrame(frame);
+}
+}
+</script>
+</body>
+</html>
