@@ -1,0 +1,111 @@
+{
+  "dataset": "sustaindc_datahall_ny_july",
+  "envelope": null,
+  "episode_hours": 744,
+  "faults": [
+    {
+      "chiller": "CH-1",
+      "end_hour": 88,
+      "id": "trip_1",
+      "kind": "chiller_trip",
+      "label": "CH-1 trips on the busiest afternoon; the standby starts after 30 minutes",
+      "start_hour": 84
+    },
+    {
+      "add_c": 6.0,
+      "end_hour": 432,
+      "id": "hot_weather",
+      "kind": "hot_weather",
+      "label": "Hot stretch: outdoor dry bulb and wet bulb 6 C above the weather file",
+      "start_hour": 360
+    },
+    {
+      "chiller": "CH-2",
+      "end_hour": 426,
+      "id": "trip_2",
+      "kind": "chiller_trip",
+      "label": "CH-2 trips in the hot stretch and the standby fails to start",
+      "standby_fails": true,
+      "start_hour": 422
+    },
+    {
+      "end_hour": 592,
+      "id": "load_spike",
+      "kind": "load_spike",
+      "label": "IT load spike: utilization 0.30 higher on every rack",
+      "start_hour": 586,
+      "util_add": 0.3
+    }
+  ],
+  "mode": "baseline",
+  "schema": 1,
+  "simulator": {
+    "baseline_setpoint_c": 18.0,
+    "datacenter_mw": 1,
+    "faults": [
+      {
+        "chiller": "CH-1",
+        "end_hour": 88,
+        "id": "trip_1",
+        "kind": "chiller_trip",
+        "label": "CH-1 trips on the busiest afternoon; the standby starts after 30 minutes",
+        "start_hour": 84
+      },
+      {
+        "add_c": 6.0,
+        "end_hour": 432,
+        "id": "hot_weather",
+        "kind": "hot_weather",
+        "label": "Hot stretch: outdoor dry bulb and wet bulb 6 C above the weather file",
+        "start_hour": 360
+      },
+      {
+        "chiller": "CH-2",
+        "end_hour": 426,
+        "id": "trip_2",
+        "kind": "chiller_trip",
+        "label": "CH-2 trips in the hot stretch and the standby fails to start",
+        "standby_fails": true,
+        "start_hour": 422
+      },
+      {
+        "end_hour": 592,
+        "id": "load_spike",
+        "kind": "load_spike",
+        "label": "IT load spike: utilization 0.30 higher on every rack",
+        "start_hour": 586,
+        "util_add": 0.3
+      }
+    ],
+    "hours": 744,
+    "init_day": 181,
+    "inlet_limit_c": 27.0,
+    "kind": "sustaindc",
+    "license": "MIT License, Copyright (c) 2024 Hewlett Packard Enterprise",
+    "location": "New York LaGuardia (TMY, SustainDC's default)",
+    "month": "July",
+    "racks": 20,
+    "rated_cooling_kw": 2307.12,
+    "rows": 4,
+    "seed": 2026,
+    "server_model_max_c": 40.0,
+    "setpoint_range_c": [
+      15.0,
+      21.6
+    ],
+    "standby_start_s": 1800,
+    "step_s": 900,
+    "substeps_per_decision": 4,
+    "sustaindc_commit": "a92b4755aca560e34a98d14028dda629eb968482",
+    "sustaindc_repo": "HewlettPackard/dc-rl",
+    "thermal_capacitance_mj_per_k": 120.0,
+    "weather_file": "USA_NY_New.York-LaGuardia.epw",
+    "workload_file": "Alibaba_CPU_Data_Hourly_1.csv"
+  },
+  "started_at": "2026-12-02T22:04:21+00:00",
+  "supervisor": {
+    "kind": "fixed_setpoint",
+    "setpoint_c": 18.0
+  },
+  "tool_version": "0.17.1"
+}
