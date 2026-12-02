@@ -7,10 +7,13 @@
 <meta name="description" content="An illustrative 3D data hall that can replay the real decisions and savings of a recorded Hyperbolic run on the CityLearn simulator.">
 <meta name="theme-color" content="#06090b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2306090b'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%235ccfe6' stroke-width='2.6'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%239fefff'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+/* Fonts and three.js are served from vendor/ (see vendor/README.md): the page makes no outside requests. */
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:500;font-display:swap;src:url(vendor/fonts/barlow-condensed/barlow-condensed-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:600;font-display:swap;src:url(vendor/fonts/barlow-condensed/barlow-condensed-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:400;font-display:swap;src:url(vendor/fonts/ibm-plex-sans/ibm-plex-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:500;font-display:swap;src:url(vendor/fonts/ibm-plex-sans/ibm-plex-sans-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-style:normal;font-weight:600;font-display:swap;src:url(vendor/fonts/ibm-plex-sans/ibm-plex-sans-latin-600-normal.woff2) format('woff2')}
 /* VOICE: a control room at night, calm and exact, the hall is the star
    IDEA: a BMS graphics screen you can fly through, live points on real equipment
    PICTURE: glowing 3D hall on a mirror floor; air streams loop rack to CRAH, water flows, alarms strobe
@@ -183,15 +186,15 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
     <p class="note">Baseline and Smart supervisor run a hand-written rule set on an illustrative hall, not real site data. In <a href="https://github.com/AddisonTech/Hyperbolic">Hyperbolic</a>, Claude is the supervisory controller for simulated buildings in CityLearn, scored against CityLearn's no-control baseline. The run behind the replay is recorded in the <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/CHANGELOG.md#0160-2026-11-15">0.16.0 release notes</a>; its data file is <a href="replay.json">replay.json</a>. <a href="../">Back to the replay viewer</a>.</p>
   </aside>
 </div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="vendor/three/build/three.min.js"></script>
+<script src="vendor/three/examples/js/controls/OrbitControls.js"></script>
+<script src="vendor/three/examples/js/objects/Reflector.js"></script>
+<script src="vendor/three/examples/js/shaders/CopyShader.js"></script>
+<script src="vendor/three/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="vendor/three/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="vendor/three/examples/js/postprocessing/RenderPass.js"></script>
+<script src="vendor/three/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="vendor/three/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);

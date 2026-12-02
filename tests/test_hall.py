@@ -96,3 +96,33 @@ def test_hall_page_is_honest_and_safe():
 def test_viewer_and_readme_link_the_hall():
     assert '<a href="hall/">Data Hall Live</a>' in (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert "(https://addisontech.github.io/Hyperbolic/hall/)" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_vendor_files_match_their_recorded_hashes():
+    """Every file in docs/hall/vendor is listed in its README with the sha256 of the npm package's file
+    (scripts/vendor_hall.py --check compares with the packages themselves, over the network)."""
+    import hashlib
+
+    vendor = HALL / "vendor"
+    rows = re.findall(r"^\| `([^`]+)` \| `([^`]+)` \| `([0-9a-f]{64})` \|$",
+                      (vendor / "README.md").read_text(encoding="utf-8"), re.M)
+    listed = {dest: digest for dest, _, digest in rows}
+    on_disk = {p.relative_to(vendor).as_posix() for p in vendor.rglob("*") if p.is_file()} - {"README.md"}
+    assert set(listed) == on_disk and len(listed) == 17
+    for dest, digest in listed.items():
+        assert hashlib.sha256((vendor / dest).read_bytes()).hexdigest() == digest, dest
+    for lic in ("three/LICENSE", "fonts/barlow-condensed/LICENSE", "fonts/ibm-plex-sans/LICENSE"):
+        assert lic in listed
+    assert "three 0.128.0" in (vendor / "README.md").read_text(encoding="utf-8")
+
+
+def test_hall_page_loads_nothing_from_outside():
+    html = (HALL / "index.html").read_text(encoding="utf-8")
+    sources = re.findall(r'<script[^>]*\ssrc="([^"]+)"', html) + re.findall(r'<link[^>]*\shref="([^"]+)"', html)
+    sources += re.findall(r"url\(([^)]+)\)", html)
+    assert sources and all(not re.match(r"^(https?:)?//", s) for s in sources), sources
+    assert "fonts.googleapis.com" not in html and "cdnjs" not in html and "jsdelivr" not in html
+    for s in sources:
+        if not s.startswith("data:"):
+            assert (HALL / s.strip("'\"")).is_file(), s
+    assert "@font-face{font-family:'Barlow Condensed'" in html and "@font-face{font-family:'IBM Plex Sans'" in html
