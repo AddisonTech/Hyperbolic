@@ -64,6 +64,16 @@ The live viewer replays the 0.15.0 Haiku v9 run on tuning July against the no-co
 
 [Data Hall Live](https://addisontech.github.io/Hyperbolic/hall/) replays the 0.18.0 data hall month in 3D, with rack inlets, load, chillers, faults and alarms from the run and the baseline beside it, and the 0.16.0 Opus blind CityLearn run's real decisions and savings in an illustrative hall.
 
+### Head to head
+
+The Head to head mode on [Data Hall Live](https://addisontech.github.io/Hyperbolic/hall/) runs 2 to 4 controllers side by side on one clock, each in its own 3D hall, through the same scripted fault at the same minute, with a scoreboard (peak inlet, minutes above 27.0 C, energy, time to recover), trend charts, each lane's early warnings and recovery estimates, and per-scenario statistics.
+
+- **Simulator.** A deterministic JavaScript hall in [docs/hall/sim](docs/hall/sim) (4 rows of 12 racks, 4 CRAHs, 2 duty chillers and a standby, an airflow zone grid), calibrated to the recorded SustainDC month and shared by the page and the Node tools.
+- **Controllers.** Rule based, PID and MPC run live in the browser. Claude (claude-opus-5-5 setting supply air and fan speed every 2 minutes) and Hybrid (a PID loop every minute with Claude as supervisor every 10 minutes and on alarms) are recorded: every reply was saved, and the page replays the replies through the same prompt code, safety envelope and simulator, which reproduce each recorded result exactly. Claude never saw the fault schedule.
+- **Faults.** Eight scenarios in [docs/hall/faults](docs/hall/faults): chiller trip, CRAH failure, rack load spike, utility loss, sensor drift, a cascade, a containment breach and a trip during a spike.
+- **Recording cost.** $79.87 of an $80 cap in API spend: 12,649 calls plus 1 test call, no retries, no invalid replies, for 116 Claude and 113 Hybrid runs ([spend.json](docs/hall/data/spend.json)).
+- **Results.** MPC had the lowest mean peak inlet in seven of eight scenarios (rule based was lower on the rack load spike). Hybrid had a lower mean peak than Claude alone in seven of eight (not the utility loss), but both went above 27.0 C where MPC did not, for example a mean 14.1 (Claude) and 12.1 (Hybrid) minutes against 0 in the trip during a spike.
+
 ## How it works
 
 ```mermaid
@@ -142,6 +152,7 @@ python -m hyperbolic run && python -m hyperbolic compare
 - **The experiments ran on one tuning month, with single runs.** 0.13.0 to 0.17.0 ran on tuning July, a month the strategy was tuned on, which favors it, and run-to-run spread was not measured.
 - **Hourly supervision only.** One decision per hour, three devices per building.
 - **The data hall is one month, one run, on a simulator, with scripted faults.** SustainDC's servers respond to inlet temperature far more than typical hardware, and its plant, standby and thermal mass are this testbed's assumptions.
+- **Head to head is a simplified hall with small recorded samples.** Rule based, PID and MPC have 30 seeds per scenario; Claude has 14 to 16 recorded runs and Hybrid 13 to 18, uneven across scenarios because the budget ran out mid-round. The zone model is a coarse stand-in for real airflow, and every lane runs the same simulator, not a real site.
 
 Every limit, with what each experiment does and does not show: [docs/LIMITS.md](docs/LIMITS.md).
 
