@@ -102,6 +102,87 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
 .limit{margin:6px 0 0;font-size:12px;color:var(--dim)}
 .note a,.runline a,.honest a,.limit a{color:var(--cold)}
 .err{position:absolute;inset:0;z-index:2;display:none;place-items:center;text-align:center;padding:24px;color:var(--dim)}
+/* collapsible panel sections */
+details.sec{border-top:1px solid var(--line);padding:2px 0 8px}
+details.sec:first-of-type{border-top:0}
+details.sec>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:38px;font:600 13px/1.2 "IBM Plex Sans",sans-serif;color:var(--dim);cursor:pointer;user-select:none}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(-45deg);transition:transform .15s;flex:none;margin:0 3px}
+details.sec[open]>summary::before{transform:rotate(45deg)}
+details.sec>summary:hover{color:var(--ink)}
+details.sec>summary:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
+body.h2h .not-h2h,body:not(.h2h) .only-h2h{display:none!important}
+#mH2H[aria-pressed=true]{background:rgba(255,179,71,.14);border-color:var(--warn);box-shadow:0 0 16px rgba(255,179,71,.22)}
+/* head to head */
+.h2hwrap{position:absolute;left:0;top:0;bottom:0;right:372px;overflow:auto;padding:14px clamp(14px,2vw,24px) 40px}
+.h2hhead h1{font-size:clamp(26px,2.6vw,38px)}
+.h2hhead p{margin:4px 0 10px;color:var(--dim);font-size:13.5px;max-width:900px}
+.lanes{position:relative;height:58vh;min-height:360px;border-radius:14px;overflow:hidden;background:#0b1216;touch-action:none;cursor:grab}
+.lanes[data-n="4"]{height:80vh;min-height:520px}
+.lanes:active{cursor:grabbing}
+#lanesCv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cells{position:absolute;inset:0;display:grid;gap:6px;pointer-events:none}
+.lanes[data-n="2"] .cells{grid-template-columns:1fr 1fr}
+.lanes[data-n="3"] .cells{grid-template-columns:repeat(3,1fr)}
+.lanes[data-n="4"] .cells{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+.cell{position:relative;border:1px solid var(--lane);border-radius:12px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.4)}
+.cell.alarm{box-shadow:inset 0 0 40px rgba(255,60,40,.35)}
+.cellhead{position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 10px;border-radius:999px;background:rgba(6,10,12,.8);font-size:13px;max-width:calc(100% - 16px)}
+.cellhead b{font-weight:600}.cellhead .kind{color:var(--dim);font-size:11.5px}
+.cellwarn{position:absolute;left:8px;top:44px;font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:8px;max-width:calc(100% - 16px)}
+.cellwarn:empty{display:none}
+.cellwarn.on{background:rgba(255,179,71,.18);border:1px solid var(--warn);color:#ffd8a3}
+.cellwarn.over{background:rgba(255,90,54,.2);border:1px solid var(--hot);color:#ffc2b3}
+.cellfoot{position:absolute;left:8px;right:8px;bottom:8px;font-size:12px;color:#cfdcde;background:rgba(6,10,12,.72);padding:3px 10px;border-radius:8px}
+.pop{position:absolute;right:8px;top:8px;width:min(270px,calc(100% - 16px));pointer-events:auto;cursor:default;background:rgba(8,14,17,.95);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12.5px;z-index:2}
+.pop b{display:block;font-size:13px;margin-right:60px}
+.pop .x{position:absolute;right:8px;top:6px;min-height:30px;padding:2px 10px;font-size:12px}
+.pop dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:8px 0 0}
+.pop dt{color:var(--dim)}.pop dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.sw{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;flex:none}
+.sw.dash{background-image:linear-gradient(90deg,transparent 55%,var(--bg) 55%)!important;background-size:7px 4px}
+.hhbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 2px 0;font-size:13px;color:var(--dim)}
+.hhbar strong{color:var(--ink);font-weight:600}
+.h2hwrap h2{margin:22px 0 8px;font-size:13px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;color:var(--dim);font-weight:500;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
+.tbl td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
+.tbl td:first-child{white-space:nowrap}
+.tbl td .sw{margin-right:8px}
+.tbl td small{display:block;color:var(--dim);font-size:11.5px;margin-left:22px}
+.tbl tr.best td{background:rgba(70,211,154,.07)}
+.tbl tr.best td:last-child::after{content:" best";color:var(--ok);font-weight:600}
+.scroll{overflow-x:auto}
+#boardBest{margin:8px 0 0;font-weight:600}
+.charts{display:grid;gap:10px}
+.chart{margin:0;background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:12px;padding:8px 6px 4px}
+.chart figcaption{font-size:12.5px;color:var(--dim);margin:0 0 2px 8px}
+.chart canvas{display:block;width:100%;height:190px;cursor:crosshair}
+.tip{position:absolute;z-index:5;pointer-events:none;background:rgba(8,14,17,.95);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px;min-width:180px}
+.tiphead{color:var(--dim);margin-bottom:4px}.tiprow{display:flex;align-items:center;gap:8px}
+.tiprow i{display:inline-block;width:14px;height:3px;border-radius:2px}
+.tiprow i.dash{background-image:linear-gradient(90deg,transparent 55%,#081013 55%)!important;background-size:7px 3px}
+.legendrow{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--dim);margin:2px 0 8px}
+.legendrow span{display:inline-flex;align-items:center;gap:6px}
+.lanebtns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lanebtn{display:flex;align-items:center;gap:8px;text-align:left;min-height:42px}
+.lanebtn small{margin-left:auto;color:var(--dim);font-size:11px}
+.lanebtn[aria-pressed=true]{background:rgba(92,207,230,.14);border-color:var(--cold)}
+.lanebtn[aria-pressed=false] .sw{opacity:.35}
+select{font:inherit;color:var(--ink);background:#0d161a;border:1px solid var(--line);border-radius:10px;min-height:42px;padding:6px 10px;width:100%}
+select:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
+.hhrow{display:grid;grid-template-columns:2fr 1fr;gap:6px}
+.hhtrans{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.hhspeeds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.hhspeeds button{min-height:36px;padding:2px 4px;font-size:12.5px}
+.hhspeeds button[aria-pressed=true]{background:rgba(92,207,230,.18);border-color:var(--cold)}
+.desc{font-size:12.5px;color:#cfdcde;margin:8px 0 0}
+@media(max-width:760px){
+.h2hwrap{position:static;padding:12px}.lanes,.lanes[data-n="4"]{height:calc(var(--n,2) * 46vh);min-height:0}
+.lanes[data-n="3"] .cells,.lanes[data-n="4"] .cells{grid-template-columns:1fr;grid-template-rows:none}
+.lanes[data-n="2"] .cells{grid-template-columns:1fr}
+body.h2h .stage{height:auto}
+}
 @media(max-width:760px){
 .stage{height:auto;min-height:0}
 .view{position:relative;height:62vh;min-height:380px}
@@ -113,7 +194,7 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
 </head>
 <body>
 <div class="stage">
-  <div class="view" id="view">
+  <div class="view not-h2h" id="view">
     <canvas id="c" aria-label="3D model of a data hall with racks, cooling units and chillers"></canvas>
     <div class="title">
       <h1>Data Hall Live</h1>
@@ -134,15 +215,46 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
     <div id="labels"></div>
     <div class="err" id="err">This page needs WebGL to draw the hall. Try a current desktop browser. Replay a real run still works in the panel.</div>
   </div>
+  <section class="h2hwrap" id="h2h" hidden aria-label="Head to head">
+    <div class="h2hhead">
+      <h1>Data Hall Live: head to head</h1>
+      <p>The same fault on the same simulated hall, one clock for every lane. Drag any hall to orbit all of them, scroll to zoom, click a rack, cooling unit or chiller for its readings in that lane.</p>
+    </div>
+    <div class="lanes" id="lanes" data-n="3">
+      <canvas id="lanesCv" aria-label="One 3D data hall per lane, side by side, on the same clock"></canvas>
+      <div class="cells" id="laneCells"></div>
+      <div class="err" id="lanesNoGL" hidden style="display:grid">This view needs WebGL to draw the halls. The scoreboard, charts and statistics below still work.</div>
+    </div>
+    <div class="hhbar"><strong id="hhClock" role="status">-</strong><span id="hhFps"></span></div>
+    <h2>Scoreboard</h2>
+    <div class="scroll"><table class="tbl" id="board"></table></div>
+    <p id="boardBest"></p>
+    <p class="limit">Placed by fewest minutes above 27.0 C, then the lower peak inlet (more than 0.1 C apart), then less energy (more than 0.1 percent apart), then the faster recovery, a rule set before any run. Energy is IT, chiller plant and cooling unit fans over the whole scenario. Time to recover counts from the end of the last fault until the hottest inlet is back within 0.5 C of its level before the fault, and at or under 27.0 C, for 5 minutes. Places are final when the scenario ends.</p>
+    <h2>Trends, one line per lane</h2>
+    <div class="legendrow" id="chartKey"><span>Solid line: live simulation</span><span>Dashed line: recorded Claude decisions on this simulator</span><span>Shaded: a fault is active</span></div>
+    <div class="charts" id="charts"></div>
+    <div class="tip" id="chartTip" hidden></div>
+    <h2>Early warnings and recovery, per lane</h2>
+    <div class="scroll"><table class="tbl" id="warnT"></table></div>
+    <p class="limit">A warning fires when the lane's monitor projects the hottest inlet will reach 27.0 C within 10 minutes, from the trend or from the airflow. The recovery estimate is made once the plant can carry the load again; actual is when the hall settled.</p>
+    <h2>Statistics for <span id="statsScen">this scenario</span>, every run</h2>
+    <div class="scroll"><table class="tbl" id="statsT"></table></div>
+    <p class="limit">Mean plus or minus standard deviation, the worst run, and n, the number of runs behind each figure. Rule based, PID and MPC: 30 seeds each, live simulation. Claude and Hybrid: the runs recorded within the API budget, so n is smaller and differs by scenario; a recorded run that never settled after a fault has no recovery time, so that column has its own n. One simplified hall model, not a real site.</p>
+  </section>
   <aside class="panel" aria-label="Controls">
-    <h2>Cooling control</h2>
+    <details class="sec" open><summary>Cooling control</summary>
     <div class="seg" role="group" aria-label="Control mode">
       <button id="mBase" aria-pressed="false">Baseline</button>
       <button id="mSmart" aria-pressed="true">Smart supervisor</button>
       <button id="mHall" class="full" aria-pressed="false">Data hall run</button>
       <button id="mReplay" class="full" aria-pressed="false">Replay a real run</button>
+      <button id="mH2H" class="full" aria-pressed="false">Head to head</button>
     </div>
-    <div id="honestCL">
+    <div class="only-h2h">
+    <p class="honest">Head to head runs each controller on the same simplified, simulated data hall, with the same scripted fault at the same minute. Rule based, PID and MPC: live simulation, running in your browser. Claude and Hybrid: recorded Claude decisions on this simulator, replayed through the same safety envelope; Claude did not see the fault schedule. The hall is an illustrative model, not a real site.</p>
+    <p class="limit">Recorded Claude and Hybrid runs exist only for the seeds recorded within the API budget, so their sample counts are small and shown with every figure. <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">Honest limits</a>.</p>
+    </div>
+    <div id="honestCL" class="not-h2h">
     <p class="honest">Replay shows real decisions and savings from a recorded Hyperbolic run: Claude making the hourly calls on batteries, hot water tanks and cooling for three buildings in the CityLearn simulator. The hall, rack temperatures and chillers are an illustrative scene; no run value drives them.</p>
     <p class="limit">This replay is a single run on one tuning month (CityLearn tuning July); run-to-run spread was not measured. <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">Honest limits</a>.</p>
     </div>
@@ -151,6 +263,28 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
     <p class="limit">One month, one run, on a simulator, with scripted faults; run-to-run spread was not measured. Claude lost to the baseline in this run. <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">Honest limits</a>.</p>
     </div>
     <p class="status" id="replayStatus" role="status"></p>
+    </details>
+
+    <details class="sec only-h2h" open><summary>Scenario and lanes</summary>
+      <label for="hhScen" class="limit">Fault scenario</label>
+      <select id="hhScen"></select>
+      <p class="desc" id="hhDesc"></p>
+      <p class="limit" style="margin-top:10px">Lanes, 2 to 4</p>
+      <div class="lanebtns" id="hhLanes" role="group" aria-label="Lanes to compare"></div>
+      <p class="limit" style="margin-top:10px"><label for="hhSeed">Run (seed): the same weather noise and load jitter in every lane; the list holds the runs recorded for the Claude and Hybrid lanes picked</label></p>
+      <select id="hhSeed"></select>
+      <p class="status" id="hhStatus" role="status"></p>
+    </details>
+    <details class="sec only-h2h" open><summary>Playback, one clock for every lane</summary>
+      <div class="hhtrans">
+        <button id="hhPlay" type="button" aria-pressed="false">Play</button>
+        <button id="hhRestart" type="button">Restart</button>
+      </div>
+      <div class="hhspeeds" id="hhSpeeds" role="group" aria-label="Playback speed"></div>
+      <input type="range" id="hhTime" min="0" max="180" value="0" step="1" aria-label="Scenario minute">
+      <button id="hhView" type="button" style="width:100%;margin-top:6px">Reset camera</button>
+      <p class="limit">Speed is simulated seconds per second. Dragging the minute slider runs every lane again from the start to that minute.</p>
+    </details>
 
     <div id="hallBox" hidden>
       <p class="runline" id="hRunLine"></p>
@@ -166,21 +300,21 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
       </div>
       <input type="range" id="hHour" min="0" max="0" value="0" aria-label="Hour of the data hall run">
       <div class="row"><span class="when" id="hTime">-</span><span class="acted" id="hFault"></span></div>
-      <h2>From the run, this 15 minutes</h2>
+      <details class="sec" open><summary>From the run, this 15 minutes</summary>
       <div class="grid">
         <div class="m"><span>Claude's setpoint</span><strong id="hSp">-</strong><small id="hSpNote"></small></div>
         <div class="m"><span>Baseline setpoint</span><strong id="hBSp">-</strong><small>fixed all month</small></div>
         <div class="m"><span>Claude's hottest inlet</span><strong id="hIn">-</strong><small id="hSup"></small></div>
         <div class="m"><span>Baseline hottest inlet</span><strong id="hBIn">-</strong><small id="hBSup"></small></div>
         <div class="m wide"><span>Row inlets, zones 1 to 4 (<span id="hSideName">Claude</span>)</span><strong class="sm" id="hRows">-</strong><small>limit 27.0 C (80.6 F), ASHRAE recommended</small></div>
-      </div>
-      <h2>From the run, this hour</h2>
+      </div></details>
+      <details class="sec" open><summary>From the run, this hour</summary>
       <div class="grid">
         <div class="m"><span>Claude IT / cooling</span><strong class="sm" id="hPow">-</strong></div>
         <div class="m"><span>Baseline IT / cooling</span><strong class="sm" id="hBPow">-</strong></div>
         <div class="m wide"><span>Plant and weather</span><strong class="sm" id="hPlant">-</strong><small id="hPlantNote"></small></div>
-      </div>
-      <h2>From the run, so far this month</h2>
+      </div></details>
+      <details class="sec" open><summary>From the run, so far this month</summary>
       <div class="grid">
         <div class="m"><span>Baseline energy</span><strong class="sm" id="hCumB">-</strong></div>
         <div class="m"><span>Claude's energy</span><strong class="sm" id="hCumM">-</strong></div>
@@ -188,9 +322,9 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
         <div class="m"><span>Baseline hours over 27 C</span><strong id="hOverB">-</strong></div>
         <div class="m"><span>Claude hours over 27 C</span><strong id="hOverM">-</strong></div>
         <div class="m wide"><span>Whole month, as pre-registered</span><strong class="sm" id="hScore">-</strong><small id="hScoreNote"></small></div>
-      </div>
-      <h2>Scripted faults, the same in both runs</h2>
-      <ul class="fl" id="hFaults"></ul>
+      </div></details>
+      <details class="sec" open><summary>Scripted faults, the same in both runs</summary>
+      <ul class="fl" id="hFaults"></ul></details>
     </div>
 
     <div id="replayBox" hidden>
@@ -203,12 +337,12 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
       </div>
       <input type="range" id="rHour" min="0" max="0" value="0" aria-label="Hour of the run">
       <div class="row"><span class="when" id="rTime">-</span><span class="acted" id="rAct"></span></div>
-      <h2>From the run, this hour</h2>
+      <details class="sec" open><summary>From the run, this hour</summary>
       <div class="grid">
         <div class="m"><span>Baseline cost</span><strong id="rBase">-</strong></div>
         <div class="m"><span>Claude's cost</span><strong id="rModel">-</strong></div>
-      </div>
-      <h2>From the run, so far this month</h2>
+      </div></details>
+      <details class="sec" open><summary>From the run, so far this month</summary>
       <div class="grid">
         <div class="m"><span>Baseline cost</span><strong id="rCumBase">-</strong></div>
         <div class="m"><span>Claude's cost</span><strong id="rCumModel">-</strong></div>
@@ -216,13 +350,14 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
         <div class="m"><span>Baseline grid import</span><strong id="rGridBase">-</strong></div>
         <div class="m"><span>Claude's grid import</span><strong id="rGridModel">-</strong></div>
         <div class="m wide"><span>CityLearn score for the whole month</span><strong id="rScore">-</strong><small id="rScoreNote">cost_total, the mean over the buildings of each one's cost against the baseline (1.000000). It is CityLearn's own KPI, so it differs from the summed dollars.</small></div>
-      </div>
+      </div></details>
     </div>
 
-    <div id="sceneNow">
-      <h2>IT load (illustrative scene)</h2>
+    <div id="sceneNow" class="not-h2h">
+      <details class="sec" open><summary>IT load (illustrative scene)</summary>
       <div class="row"><input type="range" id="load" min="20" max="100" value="70" aria-label="IT load percent"><span class="val" id="loadV">70%</span></div>
-      <h2>Right now (illustrative scene)</h2>
+      </details>
+      <details class="sec" open><summary>Right now (illustrative scene)</summary>
       <div class="grid">
         <div class="m"><span>PUE</span><strong id="pue">-</strong></div>
         <div class="m"><span>Worst rack inlet</span><strong id="inlet">-</strong></div>
@@ -231,17 +366,22 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
         <div class="m wide"><span>Smart supervisor vs baseline, cooling energy</span><strong id="sav">-</strong></div>
         <div class="m wide"><span>Energy saved since you opened this page (1 s = 1 min)</span><strong id="kwh">-</strong></div>
       </div>
+      </details>
     </div>
-    <h2 id="chTitle">Chiller plant, 2 duty + 1 standby (illustrative scene)</h2>
+    <details class="sec not-h2h" open><summary id="chTitle">Chiller plant, 2 duty + 1 standby (illustrative scene)</summary>
     <div id="chillers"></div>
     <button id="reset" style="width:100%;margin-top:8px">Reset plant</button>
-    <h2 id="logTitle">Supervisor log</h2>
+    </details>
+    <details class="sec not-h2h" open><summary id="logTitle">Supervisor log</summary>
     <ul id="log"></ul>
     <ul id="rlog" hidden></ul>
     <ul id="hlog" hidden></ul>
     <p class="note" id="rlogKey" hidden>Each entry is the model's own reason for that hour, word for word. Actions are CityLearn's: a fraction of each device's capacity for the hour, minus to discharge. Kept the baseline means the model left CityLearn's no-control action in place.</p>
     <p class="note" id="hlogKey" hidden>Each entry is Claude's own reason for that hour, word for word, with the supply air setpoint it asked for and the one the safety envelope applied. Claude saw the plant, weather, load and last hour's energy, but not the fault schedule.</p>
+    </details>
+    <details class="sec" open><summary>About this page</summary>
     <p class="note">Baseline and Smart supervisor run a hand-written rule set on an illustrative hall, not real site data. In <a href="https://github.com/AddisonTech/Hyperbolic">Hyperbolic</a>, Claude is the supervisory controller for simulated buildings and a simulated data hall, scored against a no-control or fixed setpoint baseline. The data hall run is recorded in the <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/CHANGELOG.md">0.18.0 release notes</a> and described in <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/DATAHALL.md">DATAHALL.md</a>; its data file is <a href="datahall.json">datahall.json</a>. The CityLearn run behind Replay a real run is recorded in the <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/CHANGELOG.md#0160-2026-11-15">0.16.0 release notes</a>; its data file is <a href="replay.json">replay.json</a>. <a href="../">Back to the replay viewer</a>.</p>
+    </details>
   </aside>
 </div>
 <script src="vendor/three/build/three.min.js"></script>
@@ -253,6 +393,7 @@ input[type=range]{width:100%;accent-color:var(--cold);height:32px}
 <script src="vendor/three/examples/js/postprocessing/RenderPass.js"></script>
 <script src="vendor/three/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="vendor/three/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script type="module" src="h2h/main.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -412,7 +553,7 @@ setInterval(()=>{if(state.mode!=='hall'||!HD.playing||!HD.data)return;
   if(HD.pos>=end)setHPlaying(false);},50);
 
 function showMode(m){state.mode=m;
-  $('mBase').setAttribute('aria-pressed',m==='base');$('mSmart').setAttribute('aria-pressed',m==='smart');$('mReplay').setAttribute('aria-pressed',m==='replay');$('mHall').setAttribute('aria-pressed',m==='hall');
+  $('mBase').setAttribute('aria-pressed',m==='base');$('mSmart').setAttribute('aria-pressed',m==='smart');$('mReplay').setAttribute('aria-pressed',m==='replay');$('mHall').setAttribute('aria-pressed',m==='hall');$('mH2H').setAttribute('aria-pressed',m==='h2h');
   const rp=m==='replay',hl=m==='hall';$('replayBox').hidden=!rp;$('hallBox').hidden=!hl;$('sceneNow').hidden=rp||hl;$('log').hidden=rp||hl;
   $('rlog').hidden=!rp;$('rlogKey').hidden=!rp;$('hlog').hidden=!hl;$('hlogKey').hidden=!hl;$('honestCL').hidden=hl;$('honestDH').hidden=!hl;$('reset').hidden=hl;
   $('hint').textContent='Drag to orbit, scroll to zoom.'+(hl?' The chillers follow the run.':' Click a chiller to trip it.');
@@ -421,6 +562,8 @@ function showMode(m){state.mode=m;
   $('logTitle').textContent=rp&&RP.data?'Supervisor log: Claude '+RP.data.run.model+', from the run':hl&&HD.data?'Supervisor log: Claude '+HD.data.run.model+', from the run':'Supervisor log';
   if(rp){renderReplay(true);setPlaying(RP.idx<RP.data.steps.time.length-1);}else setPlaying(false);
   if(hl){HD.logAt=-1;renderHall(true);setHPlaying(HD.pos<HD.data.steps.time.length*4-1);}else{setHPlaying(false);view.classList.remove('alarm');}
+  const hh=m==='h2h',wasH2H=document.body.classList.contains('h2h');document.body.classList.toggle('h2h',hh);
+  document.dispatchEvent(new CustomEvent('hall-mode',{detail:m}));if(wasH2H&&!hh)window.dispatchEvent(new Event('resize'));
   if(hooks.onMode)hooks.onMode(m);}
 function setMode(m){
   const R={replay:[RP,'the run file'],hall:[HD,'the data hall run file']}[m];
@@ -431,7 +574,8 @@ function setMode(m){
   $('replayStatus').textContent='Loading the run...';
   o.loading.then(()=>{if(o.data){$('replayStatus').textContent='';showMode(m);}
     else{$('replayStatus').textContent='Could not load '+what+' ('+o.failed+'), so the built-in rule set stays in control.';showMode('smart');}});}
-$('mBase').addEventListener('click',()=>setMode('base'));$('mSmart').addEventListener('click',()=>setMode('smart'));$('mReplay').addEventListener('click',()=>setMode('replay'));$('mHall').addEventListener('click',()=>setMode('hall'));
+$('mBase').addEventListener('click',()=>setMode('base'));$('mSmart').addEventListener('click',()=>setMode('smart'));$('mReplay').addEventListener('click',()=>setMode('replay'));$('mHall').addEventListener('click',()=>setMode('hall'));$('mH2H').addEventListener('click',()=>setMode('h2h'));
+if(location.hash==='#h2h')setTimeout(()=>setMode('h2h'),0);
 
 // ---- the illustrative 3D hall ----
 let ok=typeof THREE!=='undefined'&&THREE.OrbitControls;
@@ -643,7 +787,8 @@ function hallScene(){const d=HD.data,s=d.steps,i=HD.idx,q=HD.q,sd=HD.side,ap=d.l
 const tmpC=new THREE.Color(),hotC=new THREE.Color(),pv=V(),av=V(),white=new THREE.Color(0xffffff);
 const ledA=ledG.attributes.color,aPA=aG.attributes.position,aCA=aG.attributes.color;
 let last=performance.now(),uiT=0,R0=null;
-function frame(now){const dt=clamp((now-last)/1000,0,0.05);last=now;simMin+=dt;
+function frame(now){if(state.mode==='h2h'){last=now;requestAnimationFrame(frame);return;}
+  const dt=clamp((now-last)/1000,0,0.05);last=now;simMin+=dt;
   if(tw){tw.k=Math.min(1,tw.k+dt/tw.dur);const e=1-Math.pow(1-tw.k,3);cam.position.lerpVectors(tw.p0,tw.p1,e);ctl.target.lerpVectors(tw.t0,tw.t1,e);if(tw.k>=1){ctl.autoRotate=!!tw.auto&&!reduce;tw=null;}}
   if(camMode==='fly'){flyU=(flyU+dt/42)%1;curve.getPointAt(flyU,cam.position);curve.getPointAt((flyU+0.025)%1,av2);cam.lookAt(av2);}
   if(state.mode!=='hall')ch.forEach(c=>{if(c.st==='starting'){c.t+=dt;if(c.t>=10){c.st='run';log(c.n+' online. Capacity restored.');drawCh();}}});

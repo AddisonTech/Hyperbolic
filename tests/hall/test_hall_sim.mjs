@@ -159,3 +159,31 @@ test('recorded stats carry their sample counts', () => {
     assert.ok(v && v.n >= 1 && v.n === v.seeds.length, id + ' ' + lane);
   }
 });
+
+test('head to head: lanes share one clock and one fault timeline, and score as they do alone', async () => {
+  const { Session, LANE_IDS, LANES, KIND_TEXT, makeController, statsRows } = await import('../../docs/hall/h2h/core.js');
+  assert.deepEqual(LANE_IDS, ['rule', 'pid', 'mpc', 'claude', 'hybrid']);
+  assert.equal(new Set(LANE_IDS.map(id => LANES[id].color)).size, 5);
+  assert.equal(KIND_TEXT.recorded, 'recorded Claude decisions on this simulator');
+  assert.equal(KIND_TEXT.live, 'live simulation');
+  for (const id of ['cascade', 'trip_during_spike']) {
+    const sc = SCEN[id];
+    const recs = { claude: read('data/claude_scenarios/' + id + '_seed1.json'), hybrid: read('data/hybrid_scenarios/' + id + '_seed1.json') };
+    const alone = Object.fromEntries(LANE_IDS.map(L => [L, laneScore(new Lane({ scenario: sc, seed: 1, controller: makeController(L, recs[L]) }).runSync())]));
+    for (const ids of [['rule', 'claude'], ['pid', 'mpc', 'hybrid'], ['rule', 'mpc', 'claude', 'hybrid']]) {
+      const s = new Session({ scenario: sc, seed: 1, laneIds: ids, recordings: recs });
+      let k = 0;
+      while (!s.done) { s.play([0.4, 7, 333, 61.5][k++ % 4]); assert.equal(s.clockSkew(), 0); }
+      const logs = s.lanes.map(l => JSON.stringify(l.faultLog));
+      assert.ok(logs.every(x => x === logs[0]));
+      for (const { id: L, score } of s.scores()) assert.deepEqual(score, alone[L]);
+      assert.ok(s.ranking().final);
+    }
+    for (const L of ['claude', 'hybrid']) assert.deepEqual(alone[L], recs[L].score);
+  }
+  assert.throws(() => new Session({ scenario: SCEN.cascade, seed: 1, laneIds: ['rule'] }));
+  assert.throws(() => new Session({ scenario: SCEN.cascade, seed: 2, laneIds: ['rule', 'claude'], recordings: { claude: read('data/claude_scenarios/cascade_seed1.json') } }));
+  const rows = statsRows(read('data/stats/live.json'), read('data/stats/recorded.json'), 'cascade');
+  assert.equal(rows.length, 5);
+  for (const r of rows) assert.ok(r.n > 0 && r.s.peak_inlet_c.n === r.n);
+});
