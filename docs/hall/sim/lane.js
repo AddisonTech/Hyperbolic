@@ -44,6 +44,7 @@ export class Lane {
     d.t = obs.t_s;
     this.decisions.push(d);
     this.cur = { sp: d.setpoint_c, fan: d.fan_pct };
+    this.ctx.last = d; // what the controller asked for last tick and what the envelope applied
     this.sim.setActuators(d.setpoint_c, d.fan_pct);
     this.decidedAt = obs.t_s;
     return d;

@@ -140,3 +140,22 @@ test('the stats file covers every scenario and live controller over 30 seeds', (
   assert.deepEqual(Object.keys(s.scenarios).sort(), [...IDS].sort());
   for (const c of Object.values(s.scenarios)) for (const k of ['rule', 'pid', 'mpc']) assert.equal(c[k].n, 30);
 });
+
+test('every scenario has a Claude and a hybrid recording, and every recording replays to its recorded result', async () => {
+  const { listRecordings, replay } = await import('../../docs/hall/tools/replay_lib.mjs');
+  const recs = listRecordings();
+  for (const id of IDS) for (const lane of ['claude', 'hybrid']) assert.ok(recs.some(r => r.lane === lane && r.rec.scenario === id), lane + ' ' + id);
+  for (const r of recs) {
+    assert.equal(r.rec.model, 'claude-opus-5-5');
+    const v = replay(r.rec);
+    assert.ok(v.ok, r.file + ': ' + v.problems.join('; '));
+  }
+});
+
+test('recorded stats carry their sample counts', () => {
+  const s = read('data/stats/recorded.json');
+  for (const id of IDS) for (const lane of ['claude', 'hybrid']) {
+    const v = s.scenarios[id][lane];
+    assert.ok(v && v.n >= 1 && v.n === v.seeds.length, id + ' ' + lane);
+  }
+});

@@ -1,0 +1,395 @@
+{
+ "format": "hyperbolic-hall-recording/1",
+ "lane": "hybrid",
+ "model": "claude-opus-5-5",
+ "effort": "low",
+ "max_tokens": 4000,
+ "prompt_version": 1,
+ "scenario": "utility_loss",
+ "seed": 2,
+ "tick_s": 60,
+ "recorded": "2026-12-17",
+ "calls": [
+  {
+   "t": 0,
+   "request_sha256": "cb80f9ff9ba54f1d50f927b95616f98052f5d2e9cc528fafdf88a82e6f944e3a",
+   "reply_text": "{\"reason\":\"All normal with ample margin; hold the hottest inlet at 25.5 C with a low fan floor to save energy while keeping 1.5 C headroom for faults.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WjtL3HMm7SCD5p4RfY",
+   "usage": {
+    "input": 788,
+    "output": 128,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.00609,
+   "latency_ms": 2252
+  },
+  {
+   "t": 600,
+   "request_sha256": "263d49fd67857ac45d1399e8d4b3addec59f3d069a4bf4f257a99c0ace9494ad",
+   "reply_text": "{\"reason\":\"Inlets steady near 24.7 C with margin under 27 C and no alarms; keep the 25.5 C target and the 40 percent fan floor to save energy.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7Wk3v11bmUuiTLjkE3C",
+   "usage": {
+    "input": 872,
+    "output": 128,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006426,
+   "latency_ms": 2093
+  },
+  {
+   "t": 1200,
+   "request_sha256": "afc9b878c5189b99e36a3b59eee9b47d88fd62c9d58cc53db4455244e901bb0f",
+   "reply_text": "{\"reason\":\"All normal with max inlet 25.1 C below the 25.5 target; keep the target and a low fan floor so the PID loop saves energy with margin to 27 C.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WkCtVfdh64UqjN3arS",
+   "usage": {
+    "input": 881,
+    "output": 128,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006462,
+   "latency_ms": 2176
+  },
+  {
+   "t": 1320,
+   "request_sha256": "680a3a8d0e1641c372808c91ca94183276b60ce8a7a7490249957fb20514fe52",
+   "reply_text": "{\"reason\":\"Utility lost, both chillers off on generator; hold full cooling with lowest setpoint and full fans to ride through using chilled water thermal mass until restart.\",\"mode\":\"override\",\"inlet_target_c\":null,\"fan_floor_pct\":null,\"supply_air_setpoint_c\":15.0,\"crah_fan_pct\":100,\"override_min\":10}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WkN88CiwVQbz8DQ4ar",
+   "usage": {
+    "input": 1036,
+    "output": 124,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.007002,
+   "latency_ms": 1979
+  },
+  {
+   "t": 1560,
+   "request_sha256": "9e0acfb32f1351fb7548508cf985bc8f78224ab07c5970d97b8d5fe26c3c1c5b",
+   "reply_text": "{\"reason\":\"Plant capacity is down on generator with chillers restarting, so keep max cooling (lowest setpoint, full fans) to ride through on thermal mass until chillers return.\",\"mode\":\"override\",\"inlet_target_c\":null,\"fan_floor_pct\":null,\"supply_air_setpoint_c\":15.0,\"crah_fan_pct\":100,\"override_min\":10}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WkWacgsvoGhRccgDVp",
+   "usage": {
+    "input": 930,
+    "output": 128,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006658,
+   "latency_ms": 1985
+  },
+  {
+   "t": 1680,
+   "request_sha256": "7ac2b169e772ec422fd033040ef9e1e938a8165225e3d953b3e222e8ca84e1a7",
+   "reply_text": "{\"reason\":\"On generator with CH-2 restarting and chilled water at 11.3 C, inlets sit at 21.8 C, so hold the low setpoint and full fans until the plant recovers.\",\"mode\":\"override\",\"inlet_target_c\":null,\"fan_floor_pct\":null,\"supply_air_setpoint_c\":15.0,\"crah_fan_pct\":100,\"override_min\":10}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WkfEWv6g17tPPmQCyY",
+   "usage": {
+    "input": 915,
+    "output": 132,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006678,
+   "latency_ms": 1948
+  },
+  {
+   "t": 1800,
+   "request_sha256": "68dfae6d937ea77dfb1ccefaa2f274d2c61dd78263fdd11d47f516c2740122d1",
+   "reply_text": "{\"reason\":\"On generator with both chillers running and inlets far below limit; return to PID supervision with a moderate target to save energy while keeping margin.\",\"mode\":\"supervise\",\"inlet_target_c\":25.0,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WkoT8RP77chHba3Aac",
+   "usage": {
+    "input": 899,
+    "output": 117,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006314,
+   "latency_ms": 1807
+  },
+  {
+   "t": 2400,
+   "request_sha256": "b17872ecae5b56c2a4b06dd7cd33fcc02945f859aeb7f6fb7e71ac3192d55a9b",
+   "reply_text": "{\"reason\":\"Inlets are well below the limit while on generator power, so I keep a moderate 25 C target and let the PID loop raise the setpoint slowly to save energy.\",\"mode\":\"supervise\",\"inlet_target_c\":25,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7Wkw8jwJTTJeTJYoYEw",
+   "usage": {
+    "input": 915,
+    "output": 124,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006518,
+   "latency_ms": 1861
+  },
+  {
+   "t": 3000,
+   "request_sha256": "ea0335cd8be0c6029272e85023edaf95d8d6bb55efe596cd9038aa0db96b4bb8",
+   "reply_text": "{\"reason\":\"On generator with an alarm forcing fans to 100 percent; inlets are well below the limit, so keep a 25.0 C target and the 40 percent floor and let the setpoint rise slowly to save energy.\",\"mode\":\"supervise\",\"inlet_target_c\":25.0,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7Wm5AvjjsRU21b37fdD",
+   "usage": {
+    "input": 929,
+    "output": 142,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006934,
+   "latency_ms": 2403
+  },
+  {
+   "t": 3600,
+   "request_sha256": "cfbfd33d832aa0015263c4aee139460d6bff937cb6d327738c76d2f4fd6e0f18",
+   "reply_text": "{\"reason\":\"On generator with fans forced to 100 by alarm; inlets 23.0 C well under limit, keep supervise at a 25.0 C target to let the setpoint rise slowly and save energy.\",\"mode\":\"supervise\",\"inlet_target_c\":25.0,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WmFTJtoKSkuSRnTNA8",
+   "usage": {
+    "input": 911,
+    "output": 137,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006762,
+   "latency_ms": 2193
+  },
+  {
+   "t": 4200,
+   "request_sha256": "daef960158214e8411d043edf25121703ecde916401d1efae563ffa2e2902436",
+   "reply_text": "{\"reason\":\"On generator with both duty chillers running and inlets 3.3 C under the limit; keep a 25.0 C target with a low fan floor while the alarm holds fans at 100 percent.\",\"mode\":\"supervise\",\"inlet_target_c\":25.0,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WmQpNfbTsGNHrMD68B",
+   "usage": {
+    "input": 913,
+    "output": 134,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.00671,
+   "latency_ms": 2094
+  },
+  {
+   "t": 4800,
+   "request_sha256": "e5d6ea2f8361bc70ea6823d5b5e96a8e296d15498f15f0f3343a9b6ad6d6c85a",
+   "reply_text": "{\"reason\":\"Plant is on generator with fans forced to 100 percent and the hottest inlet at 24.3 C rising toward a 25 C target, so I hold the target with some margin and keep a low fan floor.\",\"mode\":\"supervise\",\"inlet_target_c\":25.0,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WmZke8rg5bpPLm9ybn",
+   "usage": {
+    "input": 905,
+    "output": 139,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006778,
+   "latency_ms": 2057
+  },
+  {
+   "t": 4920,
+   "request_sha256": "b62af519ce1198f08c13e8758ff5279f7ae5ec7aab32444fc6300fcc018eca0d",
+   "reply_text": "{\"reason\":\"Alarms cleared and both duty chillers run with max inlet 24.4 C, so supervise at a 25.5 C target with a low fan floor to save energy while staying under 27 C.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7Wmiai1W8aMbdWAKyNF",
+   "usage": {
+    "input": 923,
+    "output": 135,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.00677,
+   "latency_ms": 1987
+  },
+  {
+   "t": 5520,
+   "request_sha256": "b2e7c113e8997d13164cf51860857f8808d303e68a498b5f58055fa0d5502189",
+   "reply_text": "{\"reason\":\"All plant healthy, max inlet 24.9 C with margin to 27; keep target 25.5 C and fan floor 40 to balance IT fan power against cooling energy.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7Wms4wRqaPPgVjY9PvU",
+   "usage": {
+    "input": 897,
+    "output": 131,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006586,
+   "latency_ms": 2092
+  },
+  {
+   "t": 6120,
+   "request_sha256": "9b31fedb8d08e5c4344b2959f0bb781e2aae3ee95186a524031b699ae312a57e",
+   "reply_text": "{\"reason\":\"Inlets steady near 25.2 C with margin to 27 C and no alarms; keep the 25.5 C target and minimum fan floor for efficiency.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7Wn1xEWgfP71C9NtvR6",
+   "usage": {
+    "input": 905,
+    "output": 126,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006518,
+   "latency_ms": 2096
+  },
+  {
+   "t": 6720,
+   "request_sha256": "28015c46b750c1f92a96cbd14aa61bfa063975940b8ccafb617528656ad50433",
+   "reply_text": "{\"reason\":\"Inlets rising toward target with high outdoor temp and load; keep target 25.5 C for margin under 27 C and leave fan floor at 40 so the PID manages fans.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WnAuzS2fvEBHH6BZts",
+   "usage": {
+    "input": 903,
+    "output": 132,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.00663,
+   "latency_ms": 2243
+  },
+  {
+   "t": 7320,
+   "request_sha256": "9d40aad133f1e321c5841ae0be2591c901cf3748f8bb4516f791bc1abc418019",
+   "reply_text": "{\"reason\":\"Plant healthy, max inlet 25.4 C rising slowly under a 25.5 target; keep the target and the 40 percent fan floor for efficiency while holding margin below 27 C.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WnLYgHiRuw5NXPKRTa",
+   "usage": {
+    "input": 909,
+    "output": 137,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006754,
+   "latency_ms": 1761
+  },
+  {
+   "t": 7920,
+   "request_sha256": "64541578707a2924a5db4582f94bdb81aabc23785194f88d12d310c8ef714616",
+   "reply_text": "{\"reason\":\"Plant healthy, max inlet 25.46 near target with margin to 27; keep target 25.5 and fan floor 40 for efficiency.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WnU5roXDiAsCYrub12",
+   "usage": {
+    "input": 907,
+    "output": 122,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006446,
+   "latency_ms": 1669
+  },
+  {
+   "t": 8520,
+   "request_sha256": "2c5bbe286fd45d833810814dcca2ad5cdd2a5617f2927ffbd56cea7c8299abbb",
+   "reply_text": "{\"reason\":\"Plant healthy and max inlet 25.5 C holds steady at target with 1.5 C margin, so keep the 25.5 C target and the 40 percent fan floor.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WnbDUkn4Dgp9swNuEU",
+   "usage": {
+    "input": 907,
+    "output": 131,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006626,
+   "latency_ms": 2571
+  },
+  {
+   "t": 9120,
+   "request_sha256": "50fcac8f7aceef8506fff2d89e57f8fd2a0270ef3d4461b48aeaf7fee3665c9f",
+   "reply_text": "{\"reason\":\"Plant healthy with max inlet 25.47 C holding near the 25.5 target, so keep supervising with the same target and a low fan floor to save energy.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WnnDGb7XAL6JMtTxAm",
+   "usage": {
+    "input": 905,
+    "output": 125,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006498,
+   "latency_ms": 2179
+  },
+  {
+   "t": 9720,
+   "request_sha256": "abb91bdd49e2aac597c979d92383ce9de2624c31942a9b928936e0b5cb38d4ee",
+   "reply_text": "{\"reason\":\"Plant healthy, max inlet 25.5 C holding at target with 1.5 C margin; keep target 25.5 C and floor 40 to balance energy and safety.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7WnwZb29Jtb1fAKzQgg",
+   "usage": {
+    "input": 905,
+    "output": 130,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006598,
+   "latency_ms": 2341
+  },
+  {
+   "t": 10320,
+   "request_sha256": "5cd2d750dcb92c7f02a49ac42e00c9e004b5fa0b9d121261dd9af23c398f96c0",
+   "reply_text": "{\"reason\":\"Plant healthy with max inlet 25.5 C steady at target; keep target 25.5 for margin to 27 C and the fan floor at 40 to save energy.\",\"mode\":\"supervise\",\"inlet_target_c\":25.5,\"fan_floor_pct\":40,\"supply_air_setpoint_c\":null,\"crah_fan_pct\":null,\"override_min\":null}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7Wo7Ys4pUciK7SBn2Vg",
+   "usage": {
+    "input": 905,
+    "output": 128,
+    "cache_read": 1888,
+    "cache_write": 0
+   },
+   "cost_usd": 0.006558,
+   "latency_ms": 1882
+  }
+ ],
+ "cost_usd": 0.1453,
+ "tokens": {
+  "input": 19960,
+  "output": 2858,
+  "cache_read": 41536,
+  "cache_write": 0
+ },
+ "invalid_replies": 0,
+ "score": {
+  "peak_inlet_c": 35.23,
+  "minutes_over_limit": 1.75,
+  "energy_kwh": 5294.9,
+  "cooling_kwh": 1917.6,
+  "it_kwh": 3377.2,
+  "recover_min": 0,
+  "pre_fault_inlet_c": 25,
+  "decisions": 180,
+  "clamped": 58,
+  "fallback": 0,
+  "warnings": 1,
+  "crossings": 1,
+  "crossings_warned": 1,
+  "min_lead_s": 5,
+  "recovery_estimates": []
+ },
+ "check": {
+  "decisions_sha256": "88861c70b68e7ff01a133ec022b6418854337d9e48ebd138cefe1245a844bf1a",
+  "hist_sha256": "c0d3144256c388e89bedca88c95e7d0c7542949bf7ea2e34dc1c3755879a7356"
+ }
+}

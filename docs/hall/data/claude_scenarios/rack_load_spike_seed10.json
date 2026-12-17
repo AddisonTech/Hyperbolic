@@ -1,0 +1,1494 @@
+{
+ "format": "hyperbolic-hall-recording/1",
+ "lane": "claude",
+ "model": "claude-opus-5-5",
+ "effort": "low",
+ "max_tokens": 4000,
+ "prompt_version": 1,
+ "scenario": "rack_load_spike",
+ "seed": 10,
+ "tick_s": 120,
+ "recorded": "2026-12-17",
+ "calls": [
+  {
+   "t": 0,
+   "request_sha256": "b773cf73ffa695b5296c82284a7fe3a3b951242d89e05cff656c05dcf263a313",
+   "reply_text": "{\"reason\":\"Inlets have about 3 C margin at an 18 C supply, so raise the setpoint slightly and trim the fans gradually to save energy while watching recirculation.\",\"supply_air_setpoint_c\":18.1,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZB5j4zfFTi6QQxT8pH",
+   "usage": {
+    "input": 727,
+    "output": 90,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.004977,
+   "latency_ms": 1962
+  },
+  {
+   "t": 120,
+   "request_sha256": "0ec68323f1624bbfab37ff7b40ed17e5ace623455b0f091775a01311b2456b01",
+   "reply_text": "{\"reason\":\"Inlets peak at 24.2 C, leaving 2.8 C of margin, so I am raising the setpoint at the rate limit and easing the fans slightly to save energy.\",\"supply_air_setpoint_c\":18.2,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZBDrUUboUcEPHpLwA1",
+   "usage": {
+    "input": 815,
+    "output": 94,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005409,
+   "latency_ms": 1751
+  },
+  {
+   "t": 240,
+   "request_sha256": "7477b3875a6990e2392a1c72c0f64908ad74dabc8b1da483b97059bee1b2c627",
+   "reply_text": "{\"reason\":\"Max inlet 24.3 C leaves margin, so raise the setpoint by the 0.13 C allowed per 2 min and trim fans slightly to save energy while watching the inlet trend.\",\"supply_air_setpoint_c\":18.33,\"crah_fan_pct\":75}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZBMQtXdZmk3exHhHSN",
+   "usage": {
+    "input": 829,
+    "output": 100,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005585,
+   "latency_ms": 1577
+  },
+  {
+   "t": 360,
+   "request_sha256": "48cf4f44152970d09e1972b4bcd0ff537559a0f52699f5454cbdc40f504a516b",
+   "reply_text": "{\"reason\":\"Max inlet 24.4 C with 2.6 C margin and rising slowly; raise setpoint by the 0.13 C rate limit to save plant energy and hold fans at 75 percent.\",\"supply_air_setpoint_c\":18.46,\"crah_fan_pct\":75}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZBU8DKFYrZ2VrDMox8",
+   "usage": {
+    "input": 829,
+    "output": 100,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005585,
+   "latency_ms": 2239
+  },
+  {
+   "t": 480,
+   "request_sha256": "c4753cbd7a4a5c7cce1d692d3481ab3685a82eeb36906bad21b40c93380677e3",
+   "reply_text": "{\"reason\":\"Max inlet 24.55 C is rising slowly with 2.4 C margin, so hold the setpoint and trim fans slightly to save energy while watching the trend.\",\"supply_air_setpoint_c\":18.46,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZBdhgKGfmj8DyKfezF",
+   "usage": {
+    "input": 837,
+    "output": 91,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005437,
+   "latency_ms": 1532
+  },
+  {
+   "t": 600,
+   "request_sha256": "d2bb23e0f85f7b591c58530fabfc4c57ffcb17a8875b9b9c24949c64aeab5d79",
+   "reply_text": "{\"reason\":\"Max inlet 24.55 C and rising slowly with 2.45 C margin; hold setpoint 18.46 and fan 72% to keep the margin while watching the trend.\",\"supply_air_setpoint_c\":18.46,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZBkEq7MTruyiiCgiV3",
+   "usage": {
+    "input": 839,
+    "output": 94,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005505,
+   "latency_ms": 1801
+  },
+  {
+   "t": 720,
+   "request_sha256": "a10602e43fc50f44f0f78bcd3c08b75c6cefbb391975f78bfdf2bcd6e13c4a24",
+   "reply_text": "{\"reason\":\"Max inlet 24.55 C is rising slowly with 2.45 C margin, so hold the setpoint and fans steady to watch the trend before trading margin for energy.\",\"supply_air_setpoint_c\":18.46,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZBswgRjHhaSuig2yNQ",
+   "usage": {
+    "input": 839,
+    "output": 92,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005465,
+   "latency_ms": 1782
+  },
+  {
+   "t": 840,
+   "request_sha256": "aabda0830648b158e0c0b7324000c1fe8a4742390c9e8a5f6df250b68a58f480",
+   "reply_text": "{\"reason\":\"Max inlet 24.56 C leaves about 2.4 C margin, so raise the setpoint slightly within the ramp limit and hold fans at 72% to save energy.\",\"supply_air_setpoint_c\":18.59,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZC1XarcqHvVX56nxog",
+   "usage": {
+    "input": 839,
+    "output": 93,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005485,
+   "latency_ms": 2607
+  },
+  {
+   "t": 960,
+   "request_sha256": "869768782222ef185880ceb45e8a4b90cfeb575c0692b9117cba0c5a63254efb",
+   "reply_text": "{\"reason\":\"Max inlet 24.68 C leaves about 2.3 C margin and all plant is healthy, so raise the setpoint slightly within the ramp limit to save chiller energy and hold fan speed.\",\"supply_air_setpoint_c\":18.72,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZCCj2x7f6YdG6Nefyp",
+   "usage": {
+    "input": 829,
+    "output": 102,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005625,
+   "latency_ms": 2059
+  },
+  {
+   "t": 1080,
+   "request_sha256": "c89dac7e0e29bf8d70743ec5b1083133db9cb8f90e3a624071ff4e4ed24bd28b",
+   "reply_text": "{\"reason\":\"Max inlet 24.8 C, about 2.2 C of margin and rising slightly, so hold the setpoint and fans steady and keep watching the trend.\",\"supply_air_setpoint_c\":18.72,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZCMW88AJmstic5UYgD",
+   "usage": {
+    "input": 836,
+    "output": 88,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005373,
+   "latency_ms": 1599
+  },
+  {
+   "t": 1200,
+   "request_sha256": "d2dfa88c5d616b13d00b67edf2c311ffb648e0fe80f9630d1ceb31620b2cc66a",
+   "reply_text": "{\"reason\":\"Inlets 24.8 C with 2.2 C margin and rising slowly; nudge setpoint up slightly for plant savings while holding fan at 72 percent.\",\"supply_air_setpoint_c\":18.85,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZCUM8XAKWvgutrcUvG",
+   "usage": {
+    "input": 838,
+    "output": 91,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005441,
+   "latency_ms": 1515
+  },
+  {
+   "t": 1320,
+   "request_sha256": "5753ebd16601cf4e67d3b09364b2f279e1cef3add5b17d6dc03d694e2f3a422e",
+   "reply_text": "{\"reason\":\"Row 2 racks exceed 27 C (peak 28.7), likely a recirculation hotspot; the envelope forces minimum setpoint and full fans, so request the same to cool quickly.\",\"supply_air_setpoint_c\":15.0,\"crah_fan_pct\":100}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZCarYomYnATF5PfL8j",
+   "usage": {
+    "input": 847,
+    "output": 100,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005657,
+   "latency_ms": 1570
+  },
+  {
+   "t": 1440,
+   "request_sha256": "84f80057f5f4cd98b5749c7d27fda7ebbdaa9b309df84d0aef0160cc9ee6969f",
+   "reply_text": "{\"reason\":\"Inlets recovered to 21.5 C after the over-limit event, so I am raising the setpoint at the rate limit and trimming fans modestly while watching for a repeat.\",\"supply_air_setpoint_c\":15.13,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZChX9SmuXPSKDV9RT6",
+   "usage": {
+    "input": 878,
+    "output": 288,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.009541,
+   "latency_ms": 3822
+  },
+  {
+   "t": 1560,
+   "request_sha256": "83df076c3d0a095617fe2e575dbe78148ad42b21087d5914a04c08661f7d2d08",
+   "reply_text": "{\"reason\":\"Inlets recovered to 22.5 C after the recent excursion, so I am raising the setpoint by the allowed ramp and holding fans at 85% to save energy cautiously.\",\"supply_air_setpoint_c\":15.26,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZCyusvRqhF9GxeZzvT",
+   "usage": {
+    "input": 842,
+    "output": 203,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.007697,
+   "latency_ms": 2863
+  },
+  {
+   "t": 1680,
+   "request_sha256": "481c41cce35b6a5ad7017656032658783eac7f8fdd0aed4fbe17be0fb8af4439",
+   "reply_text": "{\"reason\":\"Inlets are well below 27 C after the earlier excursion, so I am raising the setpoint at the rate limit and trimming the fans slightly while watching the row 2 hotspot.\",\"supply_air_setpoint_c\":15.39,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZDC7rH2YrDdo6pj3hv",
+   "usage": {
+    "input": 840,
+    "output": 284,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.009309,
+   "latency_ms": 3672
+  },
+  {
+   "t": 1800,
+   "request_sha256": "d41494ef94caab3aab05c32a174e414e13422c5cf27097054a39a7ab9aa97fda",
+   "reply_text": "{\"reason\":\"Max inlet 23.65 C leaves good margin after the earlier excursion, so raise the setpoint at the ramp limit and hold fans at 80 percent to protect the row 2 hot spot.\",\"supply_air_setpoint_c\":15.52,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZDToRTshJqaaEug97W",
+   "usage": {
+    "input": 836,
+    "output": 281,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.009233,
+   "latency_ms": 4075
+  },
+  {
+   "t": 1920,
+   "request_sha256": "368cd83333dc83b644c5319fd10725ee1576ff6c18334fea0b58d40bd82e0602",
+   "reply_text": "{\"reason\":\"Max inlet 23.9 C leaves 3 C margin after the earlier excursion, so raise the setpoint by the allowed 0.13 C and hold fans at 80% to save energy while watching row 2.\",\"supply_air_setpoint_c\":15.65,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZDmEfN8BtZeC3W87n1",
+   "usage": {
+    "input": 846,
+    "output": 105,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005753,
+   "latency_ms": 2275
+  },
+  {
+   "t": 2040,
+   "request_sha256": "9c3acaa10d761fcc4bc0f44b2e7a5cf66d401495dbf1bc3a237fb361f6356c75",
+   "reply_text": "{\"reason\":\"Max inlet is climbing toward 24 C at row 2 rack 5, so hold the setpoint and raise fan speed to push more airflow into the hotspot.\",\"supply_air_setpoint_c\":15.65,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZDvyo5Pj5YmDap7gAv",
+   "usage": {
+    "input": 822,
+    "output": 211,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.007777,
+   "latency_ms": 2931
+  },
+  {
+   "t": 2160,
+   "request_sha256": "016cbb1f3331103d3c964d1572f70e7c7d00b7aa570bae7b5c75a048f8bc91a8",
+   "reply_text": "{\"reason\":\"Max inlet 22.8 C leaves about 4 C of margin, so raise the setpoint by the allowed rate to save plant energy and hold fans at 90% to limit recirculation.\",\"supply_air_setpoint_c\":15.78,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZE9VsENM9FgfZCuPU1",
+   "usage": {
+    "input": 820,
+    "output": 260,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.008749,
+   "latency_ms": 3237
+  },
+  {
+   "t": 2280,
+   "request_sha256": "97d97ad2b87306a7d34ded8fccb039cd6ddd113605d645f77b4d007f85d3c65c",
+   "reply_text": "{\"reason\":\"Max inlet 22.9 C leaves about 4 C of margin, so raise the setpoint at the ramp limit and trim fans to save plant and fan energy.\",\"supply_air_setpoint_c\":15.9,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZEPPYEr67i3zuP85oY",
+   "usage": {
+    "input": 824,
+    "output": 90,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005365,
+   "latency_ms": 1929
+  },
+  {
+   "t": 2400,
+   "request_sha256": "e0d2d8db8e212641efb91ba30db20d6bf1de4ad2df6b8bcc8c0a7dc5cbad59de",
+   "reply_text": "{\"reason\":\"Max inlet 24.3 C leaves margin, so raise the setpoint slightly to save plant energy and hold fans at 80% to protect the row 2 hot spot.\",\"supply_air_setpoint_c\":16.0,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZEXcPv2DxN3wSRVjgi",
+   "usage": {
+    "input": 834,
+    "output": 93,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005465,
+   "latency_ms": 1664
+  },
+  {
+   "t": 2520,
+   "request_sha256": "47c222af6014631ff5ca74edf8dacc64ac4c71a0c1ae047a1526b56e5400eec8",
+   "reply_text": "{\"reason\":\"Max inlet 24.5 C leaves margin; raise setpoint slowly within the ramp limit to save chiller energy and hold fans at 80 percent for the row 2 hotspot.\",\"supply_air_setpoint_c\":16.1,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZEein32CPcrAu2Yqgn",
+   "usage": {
+    "input": 826,
+    "output": 99,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005553,
+   "latency_ms": 1760
+  },
+  {
+   "t": 2640,
+   "request_sha256": "7482ccb76453017ef9018edf5e09a808463c29cd06faaa9a1c1be3d4c26e0fbf",
+   "reply_text": "{\"reason\":\"Max inlet 24.7 C is climbing at row 2 rack 5, so hold the 16.1 C setpoint and 80% fan until the trend settles.\",\"supply_air_setpoint_c\":16.1,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZEnFiBLkpHrKk28Tti",
+   "usage": {
+    "input": 838,
+    "output": 293,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.009481,
+   "latency_ms": 3682
+  },
+  {
+   "t": 2760,
+   "request_sha256": "a71bd21141cee8f392778ce23c5267f8ca8cea11e38af679aae5b4cb67493d15",
+   "reply_text": "{\"reason\":\"Row 2 hotspot has climbed to 24.8 C and is still rising slowly, so hold the setpoint at 16.1 C and raise fans to 90% to cut recirculation.\",\"supply_air_setpoint_c\":16.1,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZF41zGEuVdJhVfvdxr",
+   "usage": {
+    "input": 838,
+    "output": 257,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.008761,
+   "latency_ms": 3317
+  },
+  {
+   "t": 2880,
+   "request_sha256": "045aca65959de815fbda243b920ce79dca51b688919bd8f4c53b39d7ff17260b",
+   "reply_text": "{\"reason\":\"Max inlet 23.6 C leaves 3.4 C margin, so raise the setpoint within the ramp limit and trim fans slightly to save energy while watching row 2 rack 5.\",\"supply_air_setpoint_c\":16.2,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZFJDX52crrUTBtwfuv",
+   "usage": {
+    "input": 838,
+    "output": 99,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005601,
+   "latency_ms": 1717
+  },
+  {
+   "t": 3000,
+   "request_sha256": "01913cfad680629f15354541199c9b121ce7d3407dd291d6891be90f20e397e3",
+   "reply_text": "{\"reason\":\"Max inlet 24.1 C leaves ~2.9 C margin; raise setpoint slightly within rate limit and trim fans to save energy.\",\"supply_air_setpoint_c\":16.3,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZFRcWrRJRx5BVETc25",
+   "usage": {
+    "input": 840,
+    "output": 85,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005329,
+   "latency_ms": 1597
+  },
+  {
+   "t": 3120,
+   "request_sha256": "d52a79a8cf3f0000b7a41cd213fe30541d1a7d5f2e27c6a48c72d7a0dfd3972d",
+   "reply_text": "{\"reason\":\"Max inlet 25.0 C leaves about 2 C of margin, so hold the 16.3 C setpoint and keep fans at 80 percent to protect the row 2 hot spot.\",\"supply_air_setpoint_c\":16.3,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZFYQ3cZiuAcYJjectr",
+   "usage": {
+    "input": 838,
+    "output": 98,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005581,
+   "latency_ms": 1722
+  },
+  {
+   "t": 3240,
+   "request_sha256": "e1322519abc25ab0b4794d4bded5cf17c2d2f30c7884d43d4a02db75956dc061",
+   "reply_text": "{\"reason\":\"Max inlet 25.1 C leaves under 2 C margin and is rising at row 2, so hold the 16.3 C setpoint and bump fans to 85% to cut recirculation at the hot spot.\",\"supply_air_setpoint_c\":16.3,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZFfj5RHwEfHh58v3BT",
+   "usage": {
+    "input": 838,
+    "output": 104,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005701,
+   "latency_ms": 1872
+  },
+  {
+   "t": 3360,
+   "request_sha256": "7954916c0f0ec0fa22ae2309a79ce42d43588bfd19fd6f2c7b973d8aac574a3c",
+   "reply_text": "{\"reason\":\"Max inlet 24.4 C leaves about 2.6 C margin with recent peaks near 25.1, so raise the setpoint slightly within the ramp limit and hold fans at 85 percent for recirculation control.\",\"supply_air_setpoint_c\":16.4,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZFopF3z8YoNGQiT2Cx",
+   "usage": {
+    "input": 840,
+    "output": 108,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005789,
+   "latency_ms": 2619
+  },
+  {
+   "t": 3480,
+   "request_sha256": "0a1aa8274f1f3ea4769ffc16c78af6828d6fce7cc18be42bc6b3d84338b473d4",
+   "reply_text": "{\"reason\":\"Max inlet 24.4 C with 2.6 C margin; hold setpoint at 16.4 C and fans at 85% while the recent row 2 hotspot swings settle.\",\"supply_air_setpoint_c\":16.4,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZFzzCxCS1uq25VHAwK",
+   "usage": {
+    "input": 836,
+    "output": 95,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005513,
+   "latency_ms": 2141
+  },
+  {
+   "t": 3600,
+   "request_sha256": "b4fc95209c502b100de2113ff0995dc852985056b719a032a6762c93d0c1b735",
+   "reply_text": "{\"reason\":\"Max inlet 24.3 C leaves about 2.7 C of margin, so raise the setpoint slightly to save plant energy and hold fans at 85% to keep the row 2 hotspot covered.\",\"supply_air_setpoint_c\":16.5,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZGA5eGhGHbQf8RrF9o",
+   "usage": {
+    "input": 836,
+    "output": 103,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005673,
+   "latency_ms": 1700
+  },
+  {
+   "t": 3720,
+   "request_sha256": "6a6cba1b42ac9671cf63c89387814ff50fce60f2fe46cf16f9f7af2db74f611b",
+   "reply_text": "{\"reason\":\"Max inlet 24.5 C leaves about 2.5 C of margin, so raise the setpoint slightly to save plant energy and hold fans at 85 percent.\",\"supply_air_setpoint_c\":16.6,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZGHQgAV7ucKgYonFVZ",
+   "usage": {
+    "input": 840,
+    "output": 91,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005449,
+   "latency_ms": 2166
+  },
+  {
+   "t": 3840,
+   "request_sha256": "0bf3cda4baebd6fc7b3376b81f0a4973bd75cc38294a6447db2dcaf415e6dc7d",
+   "reply_text": "{\"reason\":\"Max inlet 24.5 C leaves about 2.5 C margin, so raise the setpoint slightly to 16.8 C to save plant energy and hold fans at 85 percent for airflow.\",\"supply_air_setpoint_c\":16.8,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZGScZidEeLomYDr68T",
+   "usage": {
+    "input": 828,
+    "output": 101,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005601,
+   "latency_ms": 1787
+  },
+  {
+   "t": 3960,
+   "request_sha256": "e3b909afe066a72a58c7321be207392d1514ff68b31686328149f32a0f57d7c8",
+   "reply_text": "{\"reason\":\"Max inlet 24.8 C leaves margin, so raise the setpoint at the allowed rate and hold fans at 85% to save plant energy while watching the hot spot at row 2 rack 5.\",\"supply_air_setpoint_c\":16.8667,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZGaFCZnX9QPErh6Qv9",
+   "usage": {
+    "input": 853,
+    "output": 103,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005741,
+   "latency_ms": 1721
+  },
+  {
+   "t": 4080,
+   "request_sha256": "99a6aebc4d182a7be3cf7ab444964927185254bb966d941e1aa55d2965281f8c",
+   "reply_text": "{\"reason\":\"Max inlet 24.97 C leaves about 2 C margin, so raise the setpoint at the rate limit to save plant energy and hold fans at 85% while the row 2 hotspot is watched.\",\"supply_air_setpoint_c\":17.0,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZGhdhmm5DaUJoVrr52",
+   "usage": {
+    "input": 853,
+    "output": 102,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005721,
+   "latency_ms": 2001
+  },
+  {
+   "t": 4200,
+   "request_sha256": "b28fb6a31731642c85954cf478875f986312f3f27b3134f9daa96e07629665b1",
+   "reply_text": "{\"reason\":\"Max inlet 25.2 C and rising slowly with 1.8 C margin; hold the 17 C setpoint and nudge fans up to 90% to slow the hot spot at row 2 rack 5.\",\"supply_air_setpoint_c\":17.0,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZGrCeHz8VLiGiAR7zt",
+   "usage": {
+    "input": 844,
+    "output": 104,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005725,
+   "latency_ms": 1814
+  },
+  {
+   "t": 4320,
+   "request_sha256": "0fb73f52ffaae42d3374225bce8018ea5cd061a08d6135fa2d5f82060356504d",
+   "reply_text": "{\"reason\":\"Max inlet 24.65 C leaves about 2.3 C margin and has been trending near 25, so hold setpoint at 17.0 C and trim fans slightly to 85% to save fan energy.\",\"supply_air_setpoint_c\":17.0,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZGyxDkNmffmZKwtsez",
+   "usage": {
+    "input": 818,
+    "output": 102,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005581,
+   "latency_ms": 1795
+  },
+  {
+   "t": 4440,
+   "request_sha256": "f90f7dec67721c57b716554c99a5190b3d208510f09dff0cf2ff27a61f7a7d9e",
+   "reply_text": "{\"reason\":\"Max inlet 25.25 C is fairly close to the 27 C limit and rising in row 2, so hold the 17 C setpoint and 85 percent fans for now.\",\"supply_air_setpoint_c\":17.0,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZH7dLPUntTPe7ofpjR",
+   "usage": {
+    "input": 810,
+    "output": 92,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005349,
+   "latency_ms": 1617
+  },
+  {
+   "t": 4560,
+   "request_sha256": "0796b750fa2e610dbc1f150cd1bd63b882d95e06d3147a8659e04a9bb0801b1d",
+   "reply_text": "{\"reason\":\"Max inlet 25.3 C is trending upward with a hot spot at row 2 rack 5, so hold the 17.0 C setpoint and 85% fan to keep margin.\",\"supply_air_setpoint_c\":17.0,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZHEXpGyTSbaKnfMfxs",
+   "usage": {
+    "input": 818,
+    "output": 249,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.008521,
+   "latency_ms": 3458
+  },
+  {
+   "t": 4680,
+   "request_sha256": "0fd8d2c6505585d6bb57f2fb6f9cf9103a9608456d3be92e86be6035946040e4",
+   "reply_text": "{\"reason\":\"Max inlet 25.3 C leaves limited margin, with recirculation hot spots in row 2, so hold the 17 C setpoint and keep fans at 85 percent.\",\"supply_air_setpoint_c\":17,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZHVK4bPUmEgHk8x34q",
+   "usage": {
+    "input": 816,
+    "output": 92,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005373,
+   "latency_ms": 1789
+  },
+  {
+   "t": 4800,
+   "request_sha256": "21f68e97dc6d606a95ef8068e265f51296a7587384e27d39b9953410c98f2931",
+   "reply_text": "{\"reason\":\"Max inlet 25.25 C leaves about 1.7 C of margin, so hold the setpoint and trim fans slightly to 80 percent to save fan energy while watching the row 2 hotspot.\",\"supply_air_setpoint_c\":17.0,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZHcwCuNd9xP9ismAbW",
+   "usage": {
+    "input": 814,
+    "output": 103,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005585,
+   "latency_ms": 1541
+  },
+  {
+   "t": 4920,
+   "request_sha256": "b3c41441fcf284ee825e11e122d0c9b32c4849d748f7b895a050f95ee1d5ef15",
+   "reply_text": "{\"reason\":\"Hottest inlet rose to 25.9 C at row 2 rack 5, a recirculation hot spot, so hold the 17 C setpoint and raise fan speed to 90% to restore margin below 27 C.\",\"supply_air_setpoint_c\":17.0,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZHjZZwic7kt37qP94e",
+   "usage": {
+    "input": 828,
+    "output": 257,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.008721,
+   "latency_ms": 2799
+  },
+  {
+   "t": 5040,
+   "request_sha256": "46195ed1be904605c70432582172f20d0b56f9139e0d6a21d91d20ae0275d426",
+   "reply_text": "{\"reason\":\"Max inlet 24.7 C leaves margin and all equipment is healthy, so raise the setpoint 0.1 C (rate limit is 0.133 per 2 min) and trim fans slightly to save energy.\",\"supply_air_setpoint_c\":17.1,\"crah_fan_pct\":88}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZHwWuRGx4QBFGbzN3K",
+   "usage": {
+    "input": 820,
+    "output": 107,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005689,
+   "latency_ms": 2109
+  },
+  {
+   "t": 5160,
+   "request_sha256": "8494a4cbd8bacee948896b0f362cb33f4f48b11c8623e60eda98617fb6f6646d",
+   "reply_text": "{\"reason\":\"Max inlet 24.97 C leaves about 2 C margin, so raise the setpoint slightly within the ramp limit and hold fans at 88% to keep air delivery steady.\",\"supply_air_setpoint_c\":17.2,\"crah_fan_pct\":88}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZJ6XtKrBmwr2hJ1LGj",
+   "usage": {
+    "input": 828,
+    "output": 96,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005501,
+   "latency_ms": 1817
+  },
+  {
+   "t": 5280,
+   "request_sha256": "f87030f3c24475df973351c08978a6794951f6325320ade61a507475617050e7",
+   "reply_text": "{\"reason\":\"Max inlet 25.1 C leaves about 1.9 C margin, so raise the setpoint slightly to save plant energy and keep fans at 88 percent.\",\"supply_air_setpoint_c\":17.4,\"crah_fan_pct\":88}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZJEJCxRMK7Fzgn1Ebz",
+   "usage": {
+    "input": 838,
+    "output": 90,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005421,
+   "latency_ms": 1594
+  },
+  {
+   "t": 5400,
+   "request_sha256": "e92a641917485cd78dd61a3889bd336afc83a1db08364c84c232ce5ed36ceaa1",
+   "reply_text": "{\"reason\":\"Max inlet 25.3 C leaves margin; nudge setpoint up at the allowed rate to save plant energy and hold fans at 88 percent to protect the row 2 hotspot.\",\"supply_air_setpoint_c\":17.46,\"crah_fan_pct\":88}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZJM6jYQpDUrdRxxcyH",
+   "usage": {
+    "input": 865,
+    "output": 99,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005709,
+   "latency_ms": 1622
+  },
+  {
+   "t": 5520,
+   "request_sha256": "623090af99edb3af604ba99d11090aeca15030323e67170c0586b3b5b4df8558",
+   "reply_text": "{\"reason\":\"Max inlet 25.4 C with 1.6 C margin and rising slowly; hold setpoint and fan to keep margin while energy stays moderate.\",\"supply_air_setpoint_c\":17.46,\"crah_fan_pct\":88}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZJU5BJ1BvsfqXD6deZ",
+   "usage": {
+    "input": 836,
+    "output": 87,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005353,
+   "latency_ms": 2002
+  },
+  {
+   "t": 5640,
+   "request_sha256": "17b5f00a4b197a4cb88546f1c5151e4fecb1b804c680329331eaa814779b0aca",
+   "reply_text": "{\"reason\":\"Max inlet 25.5 C is climbing steadily near row 2 rack 5, so hold the setpoint and raise fans to 95 percent to curb recirculation while keeping margin.\",\"supply_air_setpoint_c\":17.46,\"crah_fan_pct\":95}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZJcesBKwPzFPjPjG6r",
+   "usage": {
+    "input": 838,
+    "output": 98,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005581,
+   "latency_ms": 1703
+  },
+  {
+   "t": 5760,
+   "request_sha256": "187113a12aae4ea39c839d66ceec1a430fef9ffd276e7b658f59f932eb27f7b2",
+   "reply_text": "{\"reason\":\"Max inlet 24.7 C with 2.3 C margin and falling, so raise the setpoint by the allowed 0.13 C step to save energy while holding fans at 95% to protect the row 2 hot spot.\",\"supply_air_setpoint_c\":17.59,\"crah_fan_pct\":95}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZJjytgokxUwAjqaT3Q",
+   "usage": {
+    "input": 834,
+    "output": 292,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.009445,
+   "latency_ms": 3576
+  },
+  {
+   "t": 5880,
+   "request_sha256": "ea27d4aaeaec3a50c8200a129490b89492b2f70b4f922be8e9f5d2cbd00131cd",
+   "reply_text": "{\"reason\":\"Max inlet 24.76 C leaves about 2.2 C of margin, so raise the setpoint slightly to save plant energy and hold fans at 95% while watching the hot spot at row 2 rack 5.\",\"supply_air_setpoint_c\":17.7,\"crah_fan_pct\":95}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZK1DRxoxb33fbh1eba",
+   "usage": {
+    "input": 828,
+    "output": 106,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005701,
+   "latency_ms": 2030
+  },
+  {
+   "t": 6000,
+   "request_sha256": "9e82a527d38d87095ee6059306c4a326e850c9217b7d4fff62e35023ba5ff9d4",
+   "reply_text": "{\"reason\":\"Max inlet 24.9 C leaves 2.1 C of margin, so nudge the setpoint up and trim the fans slightly to save energy while watching the row 2 hotspot.\",\"supply_air_setpoint_c\":18.0,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZK9up59ATwXnkLRn8v",
+   "usage": {
+    "input": 826,
+    "output": 97,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005513,
+   "latency_ms": 1922
+  },
+  {
+   "t": 6120,
+   "request_sha256": "973e4f71f9967051005d2ce5525d51c381eeee3694e89c0f8c71920605f80ae1",
+   "reply_text": "{\"reason\":\"Max inlet rose to 25.5 C at row 2 rack 5, leaving 1.5 C of margin, so I am holding the setpoint and 90% fan until the hotspot trend steadies.\",\"supply_air_setpoint_c\":17.8333,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZKJ8RFfJ7QkPwCZE33",
+   "usage": {
+    "input": 861,
+    "output": 288,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.009473,
+   "latency_ms": 3722
+  },
+  {
+   "t": 6240,
+   "request_sha256": "23355ad7682a2f650969f1024ec903a5b39a6e04d19adac5590b667da81eeea2",
+   "reply_text": "{\"reason\":\"Max inlet 25.6 C leaves 1.4 C margin and is trending up, so hold the setpoint and keep fans at 90% for recirculation control.\",\"supply_air_setpoint_c\":17.8333,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZKa1tzcUuF7zFYkUQ6",
+   "usage": {
+    "input": 835,
+    "output": 90,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005409,
+   "latency_ms": 2048
+  },
+  {
+   "t": 6360,
+   "request_sha256": "b6ba2958eef68af1581feeddafb41c0b5e095bb2abfa34faf73f6c96e611882c",
+   "reply_text": "{\"reason\":\"Max inlet 25.64 C is rising toward the limit around row 2 rack 5, so hold the setpoint and raise fans to 100% for more airflow margin.\",\"supply_air_setpoint_c\":17.8333,\"crah_fan_pct\":100}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZKikWKGMT1dCUAbsy3",
+   "usage": {
+    "input": 833,
+    "output": 92,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005441,
+   "latency_ms": 1875
+  },
+  {
+   "t": 6480,
+   "request_sha256": "c7eaf81bf0eced8bdde706bacac7a8aa2bb1a51c96c60cdfef38e6e2119ca784",
+   "reply_text": "{\"reason\":\"Inlets peak at 24.6 C, well under 27 C, and the plant is healthy, so raise the setpoint slightly to 17.9 C and hold fans at 100% to keep margin.\",\"supply_air_setpoint_c\":17.9,\"crah_fan_pct\":100}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZKrnhd2qy7xFJqPwF5",
+   "usage": {
+    "input": 829,
+    "output": 100,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005585,
+   "latency_ms": 2028
+  },
+  {
+   "t": 6600,
+   "request_sha256": "df857e4f1e9767c4bf5e4e39f25f292926dbe7ddd9d116528d6c6b9f5838a9eb",
+   "reply_text": "{\"reason\":\"Max inlet 24.6 C gives 2.4 C margin; raise setpoint slightly within rate limit and trim fans modestly to save energy.\",\"supply_air_setpoint_c\":18.0,\"crah_fan_pct\":90}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZL1TbUrAhA5A8um21f",
+   "usage": {
+    "input": 830,
+    "output": 86,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005309,
+   "latency_ms": 1580
+  },
+  {
+   "t": 6720,
+   "request_sha256": "a7abb5e589f1a3ec8c77adbb83fc77ca8f23e51fc33c63f965fd3bb92e091037",
+   "reply_text": "{\"reason\":\"Max inlet 24.1 C leaves about 3 C of margin, so raise the setpoint by the allowed 0.13 C and trim fans to save energy while watching recirculation.\",\"supply_air_setpoint_c\":18.13,\"crah_fan_pct\":85}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZL8DtLtwQx66ArvdHV",
+   "usage": {
+    "input": 818,
+    "output": 96,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005461,
+   "latency_ms": 1670
+  },
+  {
+   "t": 6840,
+   "request_sha256": "86ef9c27567c16e9eeaf8fdb5e09da33f36871849a1eb54fb978517d8ac520d7",
+   "reply_text": "{\"reason\":\"Max inlet 24.2 C gives about 2.8 C margin with all plant healthy; raise setpoint within the ramp limit and trim fans slightly to save energy.\",\"supply_air_setpoint_c\":18.26,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZLFNzimsyZnVF17amp",
+   "usage": {
+    "input": 836,
+    "output": 93,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005473,
+   "latency_ms": 2458
+  },
+  {
+   "t": 6960,
+   "request_sha256": "1982e0313c596c9389f139424f43259faf4413db397b830ab0f3d00ec5f17dac",
+   "reply_text": "{\"reason\":\"Max inlet 24.3 C leaves about 2.7 C of margin, so raise the setpoint slightly within the rate limit to save plant energy while holding fans at 80 percent.\",\"supply_air_setpoint_c\":18.39,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZLRtmmVmigJqJMp7vR",
+   "usage": {
+    "input": 840,
+    "output": 97,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005569,
+   "latency_ms": 1590
+  },
+  {
+   "t": 7080,
+   "request_sha256": "3b3ccfba08f4e904b005ca15e18df8e50e694b41dcc877a4eac3aed5dc538db6",
+   "reply_text": "{\"reason\":\"Max inlet 24.5 C leaves about 2.5 C of margin, so raise the setpoint at the allowed rate of 0.13 C per 2 minutes and hold fans at 80 percent.\",\"supply_air_setpoint_c\":18.52,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZLYho9T92gMED2cczd",
+   "usage": {
+    "input": 846,
+    "output": 103,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005713,
+   "latency_ms": 1609
+  },
+  {
+   "t": 7200,
+   "request_sha256": "7e0c970940a6437515b5b0d3267dcad74e3161658229a0544ad8969bbfe032ce",
+   "reply_text": "{\"reason\":\"Max inlet 24.6 C leaves about 2.4 C margin and all equipment is healthy, so raise the setpoint slightly within the ramp limit to save energy and hold fans at 80 percent.\",\"supply_air_setpoint_c\":18.6,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZLfcme4we5TRaeyyTW",
+   "usage": {
+    "input": 834,
+    "output": 104,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005685,
+   "latency_ms": 2000
+  },
+  {
+   "t": 7320,
+   "request_sha256": "825a785773249a91055cf36b5b7dc7abb4c3ad5b60fcc6876436b1925608ae96",
+   "reply_text": "{\"reason\":\"Max inlet 24.7 C is rising about 0.13 C per step with 2.3 C margin, so hold setpoint 18.6 C and fans at 80% while watching the trend.\",\"supply_air_setpoint_c\":18.6,\"crah_fan_pct\":80}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZLp7jowVNzDB3wkYoe",
+   "usage": {
+    "input": 826,
+    "output": 97,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005513,
+   "latency_ms": 1721
+  },
+  {
+   "t": 7440,
+   "request_sha256": "779cd582b0b6712aa5da62d0a3783cfb3993e8304123e1e53775be310aa22875",
+   "reply_text": "{\"reason\":\"Max inlet is 24.67 C and still creeping up, so hold the setpoint and trim the fans slightly to save energy while keeping margin.\",\"supply_air_setpoint_c\":18.6,\"crah_fan_pct\":76}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZLwUFzNhWvSsmDZDnS",
+   "usage": {
+    "input": 826,
+    "output": 84,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005253,
+   "latency_ms": 1737
+  },
+  {
+   "t": 7560,
+   "request_sha256": "92464f01a60b311fb354a00ff1cfa1e02f6b3923d29607d77cc827fb4190cc71",
+   "reply_text": "{\"reason\":\"Max inlet 24.7 C leaves margin but is rising slowly; hold the setpoint at 18.6 C and fans at 76% to keep a buffer against faults.\",\"supply_air_setpoint_c\":18.6,\"crah_fan_pct\":76}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZM4uEg4WtP2RvNnUS4",
+   "usage": {
+    "input": 830,
+    "output": 93,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005449,
+   "latency_ms": 1704
+  },
+  {
+   "t": 7680,
+   "request_sha256": "00d93c85cf2779d8767c39bc0ce0780e3d0315d4181168ca7cf3720fb292d814",
+   "reply_text": "{\"reason\":\"Max inlet 24.65 C leaves about 2.3 C of margin and is stable, so nudge the setpoint up 0.1 C to save plant energy and hold fans at 76%.\",\"supply_air_setpoint_c\":18.7,\"crah_fan_pct\":76}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZMCBnreeHgoLLeCWep",
+   "usage": {
+    "input": 830,
+    "output": 223,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.008049,
+   "latency_ms": 3189
+  },
+  {
+   "t": 7800,
+   "request_sha256": "6dca57d0c962f3a7c8b95f5c0005b18f40eaf61bb604f3b24b41790b3c4c1a3c",
+   "reply_text": "{\"reason\":\"Max inlet 24.75 C leaves about 2.2 C margin and the plant is healthy, so raise the setpoint 0.1 C (the 2-minute rate limit) for efficiency and keep fans at 76%.\",\"supply_air_setpoint_c\":18.8,\"crah_fan_pct\":76}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZMRt3zGeXr9ZFi52qy",
+   "usage": {
+    "input": 832,
+    "output": 110,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005797,
+   "latency_ms": 2095
+  },
+  {
+   "t": 7920,
+   "request_sha256": "7e5ed04d45a2048aec85471e43cb611f6589e2b72bef626b6dda67883ec91ad4",
+   "reply_text": "{\"reason\":\"Max inlet 24.9 C leaves about 2 C margin, so hold the 18.8 C setpoint and trim fans slightly to 74% to save fan energy.\",\"supply_air_setpoint_c\":18.8,\"crah_fan_pct\":74}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZMaoKtw1hJK46ETne3",
+   "usage": {
+    "input": 838,
+    "output": 92,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005461,
+   "latency_ms": 1782
+  },
+  {
+   "t": 8040,
+   "request_sha256": "8710a8817f8d6f6c90afcc78581e317b0f263e15a3a242372b7654bbb3a06517",
+   "reply_text": "{\"reason\":\"Max inlet 24.9 C is slowly rising with about 2 C margin, so hold setpoint 18.8 C and fan 74% to keep margin while energy stays reasonable.\",\"supply_air_setpoint_c\":18.8,\"crah_fan_pct\":74}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZMiUCHZZocSVbgrobw",
+   "usage": {
+    "input": 838,
+    "output": 97,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005561,
+   "latency_ms": 1828
+  },
+  {
+   "t": 8160,
+   "request_sha256": "8a312f596c10d74fb84f2fdd1c2124612a9555bffe07543b2d17b2b3fd306a29",
+   "reply_text": "{\"reason\":\"Max inlet 24.9 C with about 2 C margin and creeping up slowly; hold setpoint 18.8 C and fans 74 percent to keep margin against faults.\",\"supply_air_setpoint_c\":18.8,\"crah_fan_pct\":74}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZMrGW8zG4MiNsCLn3t",
+   "usage": {
+    "input": 838,
+    "output": 94,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005501,
+   "latency_ms": 2121
+  },
+  {
+   "t": 8280,
+   "request_sha256": "4a7e30b7e635989d142a1caaec3e9eadd6fc8a425c6c018dd0e5dd57aed67425",
+   "reply_text": "{\"reason\":\"Max inlet 24.87 C leaves about 2 C of margin, so hold the 18.8 C setpoint and trim fans slightly to save CRAH energy while watching the rise.\",\"supply_air_setpoint_c\":18.8,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZN1Jy3YVt8c7ywAaG3",
+   "usage": {
+    "input": 836,
+    "output": 97,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005553,
+   "latency_ms": 2189
+  },
+  {
+   "t": 8400,
+   "request_sha256": "3b849fa87c477e120c80fe021bf242ff336f9183cc3640595ca191a16efb5234",
+   "reply_text": "{\"reason\":\"Max inlet 24.9 C leaves about 2 C margin and the plant is healthy, so raise the setpoint slightly to save energy and hold fans at 72 percent.\",\"supply_air_setpoint_c\":18.9,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZNAhmnVTpBpMzkBu2U",
+   "usage": {
+    "input": 836,
+    "output": 94,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005493,
+   "latency_ms": 1731
+  },
+  {
+   "t": 8520,
+   "request_sha256": "28111a57ca6f298baa8e871a600f4b011d0bf2fcb462d2c7ad5ebe53419f92fb",
+   "reply_text": "{\"reason\":\"Max inlet 24.96 C leaves about 2 C margin and is stable, so nudge the setpoint up 0.1 C to save plant energy and hold fans at 72%.\",\"supply_air_setpoint_c\":19.0,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZNJ7WNz5zCq7uyVLWz",
+   "usage": {
+    "input": 830,
+    "output": 95,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005489,
+   "latency_ms": 1471
+  },
+  {
+   "t": 8640,
+   "request_sha256": "9eece0c02d651206b235660b884abf5f3659994ebe4eecbeb7f87dfce698dbdb",
+   "reply_text": "{\"reason\":\"Max inlet 25.06 C with about 2 C margin and rising slowly; hold setpoint 19 C and fans at 72% to keep the margin for unannounced faults.\",\"supply_air_setpoint_c\":19.0,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZNQN3xkvfoHfneZ687",
+   "usage": {
+    "input": 824,
+    "output": 94,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005445,
+   "latency_ms": 1777
+  },
+  {
+   "t": 8760,
+   "request_sha256": "7716c07478b497e4af6544f71674595b0b260e8d6a85f8f368066d40032e9467",
+   "reply_text": "{\"reason\":\"Max inlet 25.1 C is creeping up with about 1.9 C margin, so hold setpoint and fan steady to keep the margin while energy use stays moderate.\",\"supply_air_setpoint_c\":19.0,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZNY1g25wAmwgtstbq4",
+   "usage": {
+    "input": 820,
+    "output": 92,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005389,
+   "latency_ms": 1733
+  },
+  {
+   "t": 8880,
+   "request_sha256": "49731d900dc12ce2801b93e8550018f547e85aec3ac76695adb883b30355280f",
+   "reply_text": "{\"reason\":\"Max inlet 25.07 C is creeping up with about 1.9 C of margin, so I hold setpoint and fans to stay safe and efficient while watching the trend.\",\"supply_air_setpoint_c\":19,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZNfQB3HtF4ebx4baWJ",
+   "usage": {
+    "input": 820,
+    "output": 90,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005349,
+   "latency_ms": 1676
+  },
+  {
+   "t": 9000,
+   "request_sha256": "4794babcdb848507aabecc6b1720fe953e99b2a3c16d530759b82aee60bf3bd4",
+   "reply_text": "{\"reason\":\"Max inlet 25.1 C holds about 1.9 C below the limit with the plant healthy, so keep the 19.0 C setpoint and 72% fans for the final stretch.\",\"supply_air_setpoint_c\":19.0,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZNnZ3BdLSceSqa9yyF",
+   "usage": {
+    "input": 820,
+    "output": 96,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005469,
+   "latency_ms": 2030
+  },
+  {
+   "t": 9120,
+   "request_sha256": "f50613b3b5be03599869e70a2f47aab00cd06611e7d691eed81fb1c55b6c228a",
+   "reply_text": "{\"reason\":\"Max inlet 25.1 C leaves about 1.9 C margin, so hold the setpoint, keep fans at 72 percent and watch the stable trend rather than add risk.\",\"supply_air_setpoint_c\":19.0,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZNwDBs2pLT96RoyytJ",
+   "usage": {
+    "input": 818,
+    "output": 95,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005441,
+   "latency_ms": 1740
+  },
+  {
+   "t": 9240,
+   "request_sha256": "e79be49f44997013625e1770d3451c4156967d4e0a016162b6191b499a8040d2",
+   "reply_text": "{\"reason\":\"Inlets steady near 25.1 C with margin under 27; hold setpoint and fans to keep margin against faults while energy cost is moderate.\",\"supply_air_setpoint_c\":19.0,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZP4fAUbsWoHaDG2pWk",
+   "usage": {
+    "input": 818,
+    "output": 84,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005221,
+   "latency_ms": 1668
+  },
+  {
+   "t": 9360,
+   "request_sha256": "b5e4f5a11482c25b5f9a0cd64fdbfb91f73de952718096399fd86bf539f8db1e",
+   "reply_text": "{\"reason\":\"Max inlet 25.1 C leaves about 1.9 C of margin and is steady, so a small setpoint rise saves plant energy while fans stay at 72 percent.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZPBoXHD6d516nmruhY",
+   "usage": {
+    "input": 818,
+    "output": 93,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005401,
+   "latency_ms": 1859
+  },
+  {
+   "t": 9480,
+   "request_sha256": "b9bff1f7650133023b798d660026124b312f3e37186f12f1ca0d93b070645ba7",
+   "reply_text": "{\"reason\":\"Max inlet 25.2 C is stable with about 1.8 C of margin and the plant is healthy, so hold the 19.1 C setpoint and 72% fan and keep that headroom against faults.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZPKnFEVM6NX9TGeUBv",
+   "usage": {
+    "input": 834,
+    "output": 102,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005645,
+   "latency_ms": 1553
+  },
+  {
+   "t": 9600,
+   "request_sha256": "7ef0418bee58773553a0229f5e4947e981cb6664e2065957cb426ed820f9d5d3",
+   "reply_text": "{\"reason\":\"Max inlet 25.2 C leaves margin, but the slight upward drift and faults that come without warning argue for holding setpoint 19.1 C and fans at 72 percent.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZPSVKhQs3Nx5Y9Xsg8",
+   "usage": {
+    "input": 830,
+    "output": 95,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005489,
+   "latency_ms": 1731
+  },
+  {
+   "t": 9720,
+   "request_sha256": "4bb974fa26701fabcf4c0bfed42c5452511ac3fdc8d2faaa04148df67069e031",
+   "reply_text": "{\"reason\":\"Max inlet 25.2 C leaves about 1.8 C margin and is creeping up slowly, so hold the 19.1 C setpoint and 72 percent fans steady.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZPZpM1DbdSd7Dni7yi",
+   "usage": {
+    "input": 828,
+    "output": 95,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005481,
+   "latency_ms": 1710
+  },
+  {
+   "t": 9840,
+   "request_sha256": "e4611c33cbf057fdd0ac45e41bca5f23a413b9634ab8259ef3e15754c9913de4",
+   "reply_text": "{\"reason\":\"Max inlet 25.2 C holds about 1.8 C of margin with all plant healthy, so hold the setpoint and fans steady to stay safe and efficient.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":72}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZPh9P2n1Mc6w8LPpai",
+   "usage": {
+    "input": 830,
+    "output": 91,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005409,
+   "latency_ms": 1764
+  },
+  {
+   "t": 9960,
+   "request_sha256": "dbe0f18301ecbafdd8c853f1cfe368f80b4b92bc5aa1314f9b522745cef26bfc",
+   "reply_text": "{\"reason\":\"Inlets steady at 25.2 C with 1.8 C margin and all equipment healthy, so hold setpoint and trim fans slightly to save fan energy.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":70}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZPpfoxwjfNaVcCiEcs",
+   "usage": {
+    "input": 830,
+    "output": 90,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005389,
+   "latency_ms": 2153
+  },
+  {
+   "t": 10080,
+   "request_sha256": "d80ba3db37cd8796369f87e80de3b1e442d94c023f6f1df63ed2decb7d30ea85",
+   "reply_text": "{\"reason\":\"Inlets steady at 25.2 C with 1.8 C margin and plant normal; holding setpoint and fans to keep headroom for faults while energy stays moderate.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":70}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZPythD3gkKMtrh3QVf",
+   "usage": {
+    "input": 834,
+    "output": 92,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005445,
+   "latency_ms": 1676
+  },
+  {
+   "t": 10200,
+   "request_sha256": "50f9885615a86cbc0405a8a5ede25267669625ee534034fd9ae9973f2b536d43",
+   "reply_text": "{\"reason\":\"Max inlet 25.2 C is stable with 1.8 C margin and all equipment healthy, so hold setpoint and fan speed late in the run rather than risk a rise.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":70}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZQ734RtgzQXfGJfzh8",
+   "usage": {
+    "input": 834,
+    "output": 94,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005485,
+   "latency_ms": 2601
+  },
+  {
+   "t": 10320,
+   "request_sha256": "03e327c05d468eb37ce88178bdfad58a60203bde8f6d6f24adb7441b56910ee2",
+   "reply_text": "{\"reason\":\"Max inlet 25.18 C is stable with 1.8 C margin, so hold setpoint and fans to keep inlets safe while energy use stays moderate.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":70}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZQJAYD9XJYrbPmGhdw",
+   "usage": {
+    "input": 834,
+    "output": 89,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005385,
+   "latency_ms": 1562
+  },
+  {
+   "t": 10440,
+   "request_sha256": "6ca9c5c04b7ad7ad965376467888b233fb18e16563a473ffe1b37e12d4d27d23",
+   "reply_text": "{\"reason\":\"Max inlet 25.2 C is stable with about 1.8 C margin, all equipment is normal and the hall is near the end of the run, so hold the setpoint and fan speed to avoid risk.\",\"supply_air_setpoint_c\":19.1,\"crah_fan_pct\":70}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZQQpe73qM6EZFkH1Fp",
+   "usage": {
+    "input": 836,
+    "output": 101,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005633,
+   "latency_ms": 2204
+  },
+  {
+   "t": 10560,
+   "request_sha256": "a8cf1f4a0c2d957ac2d6971cd7e6b089f0ab422c3403432e50aa82e5584752c8",
+   "reply_text": "{\"reason\":\"Max inlet 25.17 C is steady with 1.8 C margin and all equipment normal, so raise the setpoint slightly to save plant energy and hold fans at 70 percent.\",\"supply_air_setpoint_c\":19.2,\"crah_fan_pct\":70}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZQaGR4xzkWNYYDLakC",
+   "usage": {
+    "input": 836,
+    "output": 97,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005553,
+   "latency_ms": 1769
+  },
+  {
+   "t": 10680,
+   "request_sha256": "3362233bfcf556dc7fe2f8529e09ac73df0bd129bf6b7402de5799b70ba37a62",
+   "reply_text": "{\"reason\":\"Max inlet 25.3 C is stable with margin, so hold the setpoint and fan speed to avoid risk near the end of the run.\",\"supply_air_setpoint_c\":19.2,\"crah_fan_pct\":70}",
+   "stop_reason": "end_turn",
+   "model": "claude-opus-5-5",
+   "request_id": "req_011Ci7ZQhq5tV1M38A8YgX7x",
+   "usage": {
+    "input": 842,
+    "output": 81,
+    "cache_read": 1346,
+    "cache_write": 0
+   },
+   "cost_usd": 0.005257,
+   "latency_ms": 1447
+  }
+ ],
+ "cost_usd": 0.5388,
+ "tokens": {
+  "input": 74877,
+  "output": 10755,
+  "cache_read": 121140,
+  "cache_write": 0
+ },
+ "invalid_replies": 0,
+ "score": {
+  "peak_inlet_c": 28.73,
+  "minutes_over_limit": 1.75,
+  "energy_kwh": 5466.1,
+  "cooling_kwh": 1984,
+  "it_kwh": 3482,
+  "recover_min": 0,
+  "pre_fault_inlet_c": 24.76,
+  "decisions": 90,
+  "clamped": 6,
+  "fallback": 0,
+  "warnings": 9,
+  "crossings": 1,
+  "crossings_warned": 1,
+  "min_lead_s": 35,
+  "recovery_estimates": [
+   {
+    "est_at_min": 22.58,
+    "est_min": 4.97,
+    "actual_min": 0.17
+   },
+   {
+    "est_at_min": 34.25,
+    "est_min": 12.38,
+    "actual_min": null
+   }
+  ]
+ },
+ "check": {
+  "decisions_sha256": "44fdc0c2cdaf56f00a803fecde3048277dc19c9c1007be10a96488fba7e733c8",
+  "hist_sha256": "efcf0cfda5ca0cb35794dfdcb9c011bc38232d77ff2976fe427bd9160613dc77"
+ }
+}
