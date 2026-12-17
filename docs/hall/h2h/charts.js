@@ -29,10 +29,13 @@ export class TrendCharts {
     for (const c of CHARTS) {
       const wrap = document.createElement('figure'); wrap.className = 'chart';
       const cap = document.createElement('figcaption'); cap.textContent = c.title + ' (' + c.unit + ')';
-      const cv = document.createElement('canvas'); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', c.title + ' over time, one line per lane');
+      const cv = document.createElement('canvas'); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', c.title + ' over time, one line per lane; click a minute to see why each lane did what it did then');
       wrap.append(cap, cv); container.append(wrap); this.cvs.push(cv);
       cv.addEventListener('pointermove', e => { this.hoverX = e.offsetX; this.hoverOn = cv; this.draw(); });
       cv.addEventListener('pointerleave', () => { this.hoverOn = null; this.tip.hidden = true; this.draw(); });
+      // a click jumps the clock to that minute and opens the decision inspector (main.js sets onPick)
+      cv.addEventListener('click', e => { if (!this.onPick || !this.session) return; const w = cv.clientWidth, end = this.session.end / 60;
+        this.onPick(Math.max(0, Math.min(end, (e.offsetX - PAD.l) / (w - PAD.l - PAD.r) * end))); });
     }
     this.session = null;
   }

@@ -1,0 +1,314 @@
+{
+ "note": "Recovery estimate error in minutes, estimated minus actual: every lane, every seed (rule based, PID, MPC on seeds 1 to 30; Claude and Hybrid on each recorded seed). monitor: the estimate the scores and recordings hold (sim/monitor.js, unchanged). display: the page estimate (h2h/recovery.js). _forward: only estimates made while the hall was above its target.",
+ "written_by": "docs/hall/tools/recovery_eval.mjs --write",
+ "overall": {
+  "monitor": {
+   "n": 827,
+   "median": 0,
+   "meanAbs": 42.606,
+   "medianAbs": 3.767,
+   "p90abs": 136.617,
+   "worst": 263.017,
+   "never_closed": 18
+  },
+  "monitor_forward": {
+   "n": 420,
+   "median": 8.25,
+   "meanAbs": 82.905,
+   "medianAbs": 91.083,
+   "p90abs": 149.75,
+   "worst": 263.017
+  },
+  "display": {
+   "n": 757,
+   "median": 0,
+   "meanAbs": 0.12,
+   "medianAbs": 0,
+   "p90abs": 0,
+   "worst": -49.667,
+   "never_closed": 0
+  },
+  "display_forward": {
+   "n": 30,
+   "median": -0.033,
+   "meanAbs": 0.044,
+   "medianAbs": 0.033,
+   "p90abs": 0.083,
+   "worst": 0.15
+  }
+ },
+ "scenarios": {
+  "chiller_trip": {
+   "monitor": {
+    "n": 2,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "monitor_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "display": {
+    "n": 77,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "display_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   }
+  },
+  "crah_failure": {
+   "monitor": {
+    "n": 119,
+    "median": 0,
+    "meanAbs": 4.213,
+    "medianAbs": 0,
+    "p90abs": 18.6,
+    "worst": 36.65
+   },
+   "monitor_forward": {
+    "n": 32,
+    "median": 15.2,
+    "meanAbs": 15.669,
+    "medianAbs": 15.2,
+    "p90abs": 27.533,
+    "worst": 36.65
+   },
+   "display": {
+    "n": 119,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "display_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   }
+  },
+  "rack_load_spike": {
+   "monitor": {
+    "n": 278,
+    "median": 0,
+    "meanAbs": 22.558,
+    "medianAbs": 0,
+    "p90abs": 76.267,
+    "worst": -84.683
+   },
+   "monitor_forward": {
+    "n": 110,
+    "median": -59.383,
+    "meanAbs": 53.365,
+    "medianAbs": 59.417,
+    "p90abs": 79.717,
+    "worst": -84.683
+   },
+   "display": {
+    "n": 88,
+    "median": 0,
+    "meanAbs": 1.019,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": -49.667
+   },
+   "display_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   }
+  },
+  "utility_loss": {
+   "monitor": {
+    "n": 12,
+    "median": 0,
+    "meanAbs": 2.894,
+    "medianAbs": 0,
+    "p90abs": 8.333,
+    "worst": 11.733
+   },
+   "monitor_forward": {
+    "n": 3,
+    "median": -6.867,
+    "meanAbs": 8.8,
+    "medianAbs": 7.8,
+    "p90abs": 11.733,
+    "worst": 11.733
+   },
+   "display": {
+    "n": 118,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "display_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   }
+  },
+  "sensor_drift": {
+   "monitor": {
+    "n": 43,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "monitor_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "display": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "display_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   }
+  },
+  "cascade": {
+   "monitor": {
+    "n": 117,
+    "median": 0,
+    "meanAbs": 5.032,
+    "medianAbs": 0,
+    "p90abs": 18.033,
+    "worst": 43.25
+   },
+   "monitor_forward": {
+    "n": 31,
+    "median": 17.4,
+    "meanAbs": 18.993,
+    "medianAbs": 17.4,
+    "p90abs": 34.75,
+    "worst": 43.25
+   },
+   "display": {
+    "n": 117,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "display_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   }
+  },
+  "containment_breach": {
+   "monitor": {
+    "n": 117,
+    "median": -99.067,
+    "meanAbs": 94.523,
+    "medianAbs": 101.95,
+    "p90abs": 110.583,
+    "worst": 131.167
+   },
+   "monitor_forward": {
+    "n": 117,
+    "median": -99.067,
+    "meanAbs": 94.523,
+    "medianAbs": 101.95,
+    "p90abs": 110.583,
+    "worst": 131.167
+   },
+   "display": {
+    "n": 117,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   },
+   "display_forward": {
+    "n": 0,
+    "median": 0,
+    "meanAbs": 0,
+    "medianAbs": 0,
+    "p90abs": 0,
+    "worst": 0
+   }
+  },
+  "trip_during_spike": {
+   "monitor": {
+    "n": 139,
+    "median": 141.083,
+    "meanAbs": 120.72,
+    "medianAbs": 141.083,
+    "p90abs": 157.983,
+    "worst": 263.017
+   },
+   "monitor_forward": {
+    "n": 127,
+    "median": 143.017,
+    "meanAbs": 132.082,
+    "medianAbs": 143.017,
+    "p90abs": 158.183,
+    "worst": 263.017
+   },
+   "display": {
+    "n": 121,
+    "median": 0,
+    "meanAbs": 0.011,
+    "medianAbs": 0,
+    "p90abs": 0.05,
+    "worst": 0.15
+   },
+   "display_forward": {
+    "n": 30,
+    "median": -0.033,
+    "meanAbs": 0.044,
+    "medianAbs": 0.033,
+    "p90abs": 0.083,
+    "worst": 0.15
+   }
+  }
+ }
+}

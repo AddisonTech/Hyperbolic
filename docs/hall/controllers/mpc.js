@@ -26,42 +26,59 @@ export function gTable(tab, x) {
   return y[i] + (p - i) * (y[i + 1] - y[i]);
 }
 
+// One tick's search, from the observation alone. With trace, it also returns the chosen move's predicted
+// path and cost terms, for the page's decision inspector; the search and its arithmetic are the same either way.
+export function mpcPlan(obs, trace = false) {
+  const M = MODEL;
+  const running = obs.crahs.filter(c => c.status === 'run').length;
+  const demand = obs.power_kw.it * 1000 / (1006 * M.server_dt_c); // kg/s
+  const sup = obs.supply_air_c === null ? obs.setpoint_c : obs.supply_air_c;
+  const T = obs.max_inlet_c;
+  const ratioAt = f => (running > 0 ? demand / (running * M.crah_max_kg_s * f / 100) : 9);
+  // offset: what the model missed for the current state
+  const model0 = sup + gTable(M.g_max, ratioAt(obs.fan_pct));
+  const d = T - model0;
+  const short = Math.max(0, obs.plant.coil_load_kw - obs.plant.running_capacity_kw) * 1000;
+  const ramp = short * 60 / M.chw_capacitance_j_per_k;
+  const rollout = (spT, fT, path) => {
+    let sp = obs.setpoint_c, f = obs.fan_pct, Tk = T, s = sup, cost = 0, sp1 = 0, f1 = 0, energy = 0, soft = 0, hardC = 0;
+    for (let k = 1; k <= H; k++) {
+      sp = spT > sp ? Math.min(spT, sp + SP_STEP) : Math.max(spT, sp - SP_STEP);
+      f = fT > f ? Math.min(fT, f + FAN_STEP) : Math.max(fT, f - FAN_STEP);
+      if (k === 1) { sp1 = sp; f1 = f; }
+      s += (sp - s) * M.supply_alpha;
+      const target = s + gTable(M.g_max, ratioAt(f)) + d + ramp * k;
+      Tk += (target - Tk) * M.inlet_alpha;
+      const rise = gTable(M.g_mean, ratioAt(f));
+      const p = M.p_sp * (sp - 18) + M.p_rise * rise + M.fan_kw * running * (f / 100) * (f / 100) * (f / 100);
+      const over = Tk - SOFT, hard = Tk - HARD;
+      cost += p + (over > 0 ? W_SOFT * over * over : 0) + (hard > 0 ? W_HARD * hard * hard : 0);
+      if (path) { energy += p; soft += over > 0 ? W_SOFT * over * over : 0; hardC += hard > 0 ? W_HARD * hard * hard : 0; path.push({ minute: k, setpoint_c: sp, fan_pct: f, supply_c: s, inlet_c: Tk }); }
+    }
+    return { cost, T: Tk, sp1, f1, energy, soft, hard: hardC };
+  };
+  let best = null;
+  for (const spT of SP) for (const fT of FAN) {
+    const r = rollout(spT, fT, null);
+    if (best === null || r.cost < best.cost - 1e-9) best = { cost: r.cost, sp: spT, fan: fT, T: r.T, sp1: r.sp1, f1: r.f1 };
+  }
+  if (trace) {
+    const path = [], r = rollout(best.sp, best.fan, path);
+    best.path = path; best.terms = { energy: r.energy, soft: r.soft, hard: r.hard };
+    best.model = { offset_c: d, chw_warming_c_per_min: ramp, running_crahs: running, demand_kg_s: demand, supply_c: sup };
+    best.limits = { soft_c: SOFT, hard_c: HARD, w_soft: W_SOFT, w_hard: W_HARD, sp_step_c_per_min: SP_STEP, fan_step_pct_per_min: FAN_STEP,
+      sp_grid: [SP[0], SP[SP.length - 1]], fan_grid: [FAN[0], FAN[FAN.length - 1]], horizon_min: H };
+  }
+  return best;
+}
+
 export function mpc() {
-  let d = 0, lastPred = null;
   return {
     id: 'mpc', label: 'MPC', kind: 'live', tickS: 60,
     describe: 'Model predictive control: a reduced linear model of the hall, a 15 minute horizon, energy against inlet margin.',
-    reset() { d = 0; lastPred = null; },
+    reset() {},
     decide(obs) {
-      const M = MODEL;
-      const running = obs.crahs.filter(c => c.status === 'run').length;
-      const demand = obs.power_kw.it * 1000 / (1006 * M.server_dt_c); // kg/s
-      const sup = obs.supply_air_c === null ? obs.setpoint_c : obs.supply_air_c;
-      const T = obs.max_inlet_c;
-      const ratioAt = f => (running > 0 ? demand / (running * M.crah_max_kg_s * f / 100) : 9);
-      // offset: what the model missed for the current state
-      const model0 = sup + gTable(M.g_max, ratioAt(obs.fan_pct));
-      d = T - model0;
-      const short = Math.max(0, obs.plant.coil_load_kw - obs.plant.running_capacity_kw) * 1000;
-      const ramp = short * 60 / M.chw_capacitance_j_per_k;
-      let best = null;
-      for (const spT of SP) for (const fT of FAN) {
-        let sp = obs.setpoint_c, f = obs.fan_pct, Tk = T, s = sup, cost = 0, sp1 = 0, f1 = 0;
-        for (let k = 1; k <= H; k++) {
-          sp = spT > sp ? Math.min(spT, sp + SP_STEP) : Math.max(spT, sp - SP_STEP);
-          f = fT > f ? Math.min(fT, f + FAN_STEP) : Math.max(fT, f - FAN_STEP);
-          if (k === 1) { sp1 = sp; f1 = f; }
-          s += (sp - s) * M.supply_alpha;
-          const target = s + gTable(M.g_max, ratioAt(f)) + d + ramp * k;
-          Tk += (target - Tk) * M.inlet_alpha;
-          const rise = gTable(M.g_mean, ratioAt(f));
-          const p = M.p_sp * (sp - 18) + M.p_rise * rise + M.fan_kw * running * (f / 100) * (f / 100) * (f / 100);
-          const over = Tk - SOFT, hard = Tk - HARD;
-          cost += p + (over > 0 ? W_SOFT * over * over : 0) + (hard > 0 ? W_HARD * hard * hard : 0);
-        }
-        if (best === null || cost < best.cost - 1e-9) best = { cost, sp: spT, fan: fT, T: Tk, sp1, f1 };
-      }
-      lastPred = best.T;
+      const best = mpcPlan(obs);
       return { reason: 'MPC: toward ' + best.sp + ' C and fans ' + best.fan + ' percent; predicted hottest inlet ' + (Math.round(best.T * 10) / 10) + ' C in 15 minutes',
         supply_air_setpoint_c: Math.round(best.sp1 * 1e4) / 1e4, crah_fan_pct: Math.round(best.f1 * 1e4) / 1e4 };
     },

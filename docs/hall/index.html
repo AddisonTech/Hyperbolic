@@ -177,8 +177,39 @@ select:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
 .hhspeeds button{min-height:36px;padding:2px 4px;font-size:12.5px}
 .hhspeeds button[aria-pressed=true]{background:rgba(92,207,230,.18);border-color:var(--cold)}
 .desc{font-size:12.5px;color:#cfdcde;margin:8px 0 0}
+.hhright{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#hhWhy{min-height:36px;padding:4px 12px;font-size:12.5px}#hhWhy[aria-pressed=true]{background:rgba(92,207,230,.18);border-color:var(--cold)}
+.why{margin-top:10px;border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:rgba(255,255,255,.02)}
+.whytop{display:flex;justify-content:space-between;align-items:center;gap:10px}.whytop h2{margin:4px 0}
+.whycards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:8px}
+.whycard{border:1px solid var(--line);border-top:3px solid var(--lane);border-radius:12px;padding:8px 10px;font-size:12.5px;min-width:0;background:rgba(6,10,12,.5)}
+.whycard.focus{box-shadow:0 0 0 2px var(--lane)}
+.whyhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.whyhead .kind{color:var(--dim);font-size:11.5px}
+.whycard p{margin:5px 0}.whycard .when{color:var(--dim)}.whycard .dim{color:var(--dim)}.whycard .bad{color:#ffc2b3}
+.whycard .blk,.whycard .env{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+.whycard dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:4px 0 0}.whycard dt{color:var(--dim)}.whycard dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.whycard ul{margin:4px 0 0;padding-left:18px}
+.whycard details{margin-top:6px}.whycard summary{cursor:pointer;color:var(--cold);min-height:28px;line-height:28px}
+.whycard pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0;padding:6px 8px;border-radius:8px;background:#081013;border:1px solid var(--line);font:12px/1.4 ui-monospace,Consolas,monospace}
+.whycard pre.given{max-height:260px;overflow:auto}
+.mini{border-collapse:collapse;width:100%;margin-top:4px;font-variant-numeric:tabular-nums}.mini th,.mini td{padding:2px 6px;text-align:right;border-bottom:1px solid var(--line)}.mini th{color:var(--dim);font-weight:500}
+.tbl tr.pick{cursor:pointer}.tbl tr.pick:hover td{background:rgba(92,207,230,.06)}
+.whybtn{display:block;margin:4px 0 0 22px;min-height:30px;padding:2px 10px;font-size:11.5px}
+.tbl tr.recerr td{color:#cfdcde;font-size:12.5px;white-space:normal}
+.hhexp{display:grid;grid-template-columns:1fr;gap:6px}
 @media(max-width:760px){
-.h2hwrap{position:static;padding:12px}.lanes,.lanes[data-n="4"]{height:calc(var(--n,2) * 46vh);min-height:0}
+.h2hwrap{position:static;padding:12px}.lanes,.lanes[data-n="4"]{height:calc(var(--n,2) * 270px);min-height:0;touch-action:pan-y}
+.cellwarn{top:40px;font-size:12px}.cellfoot{font-size:11.5px}
+#board thead{display:none}#board tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);padding:4px 0}
+#board td{border:0;padding:3px 6px;white-space:normal}#board td:first-child{grid-column:1/-1;white-space:normal}
+#board td[data-label]::before{content:attr(data-label);display:block;color:var(--dim);font-size:11px}
+#board tr.best td:last-child::after{content:" best"}
+#board tr.best{background:rgba(70,211,154,.07)}#board tr.best td{background:none}
+.tbl{font-size:12.5px}.tbl td:first-child{white-space:normal}
+#hhWhy,.whybtn,.hhspeeds button,.hhexp button,#whyClose,.pop .x{min-height:44px}.whybtn{margin-left:0}
+#hhTime{height:44px}details.sec>summary,.whycard summary{min-height:44px;line-height:44px}
+.whycards{grid-template-columns:1fr}
+select,.lanebtn{min-height:44px}
 .lanes[data-n="3"] .cells,.lanes[data-n="4"] .cells{grid-template-columns:1fr;grid-template-rows:none}
 .lanes[data-n="2"] .cells{grid-template-columns:1fr}
 body.h2h .stage{height:auto}
@@ -225,18 +256,23 @@ body.h2h .stage{height:auto}
       <div class="cells" id="laneCells"></div>
       <div class="err" id="lanesNoGL" hidden style="display:grid">This view needs WebGL to draw the halls. The scoreboard, charts and statistics below still work.</div>
     </div>
-    <div class="hhbar"><strong id="hhClock" role="status">-</strong><span id="hhFps"></span></div>
+    <div class="hhbar"><strong id="hhClock" role="status">-</strong><span class="hhright"><span id="hhFps"></span><button id="hhWhy" type="button" aria-pressed="false">Why: each lane's decision now</button></span></div>
+    <section class="why" id="why" hidden aria-label="Decision inspector">
+      <div class="whytop"><h2 id="whyHead">Why</h2><button id="whyClose" type="button">Close</button></div>
+      <p class="limit">The last decision each lane made at or before this minute, from what the lane recorded at the time: the rule that fired, the PID terms, the MPC prediction and costs, or Claude's reply exactly as recorded with the readings it was given. Nothing is added to a recorded reply. It follows the clock and the minute slider; click a minute on a trend chart, or a scoreboard row, to jump here.</p>
+      <div class="whycards" id="whyCards"></div>
+    </section>
     <h2>Scoreboard</h2>
     <div class="scroll"><table class="tbl" id="board"></table></div>
     <p id="boardBest"></p>
-    <p class="limit">Placed by fewest minutes above 27.0 C, then the lower peak inlet (more than 0.1 C apart), then less energy (more than 0.1 percent apart), then the faster recovery, a rule set before any run. Energy is IT, chiller plant and cooling unit fans over the whole scenario. Time to recover counts from the end of the last fault until the hottest inlet is back within 0.5 C of its level before the fault, and at or under 27.0 C, for 5 minutes. Places are final when the scenario ends.</p>
+    <p class="limit">Placed by fewest minutes above 27.0 C, then the lower peak inlet (more than 0.1 C apart), then less energy (more than 0.1 percent apart), then the faster recovery, a rule set before any run. Click a row to jump to that lane's peak inlet and see why it did what it did there. Energy is IT, chiller plant and cooling unit fans over the whole scenario. Time to recover counts from the end of the last fault until the hottest inlet is back within 0.5 C of its level before the fault, and at or under 27.0 C, for 5 minutes. Places are final when the scenario ends.</p>
     <h2>Trends, one line per lane</h2>
     <div class="legendrow" id="chartKey"><span>Solid line: live simulation</span><span>Dashed line: recorded Claude decisions on this simulator</span><span>Shaded: a fault is active</span></div>
     <div class="charts" id="charts"></div>
     <div class="tip" id="chartTip" hidden></div>
     <h2>Early warnings and recovery, per lane</h2>
     <div class="scroll"><table class="tbl" id="warnT"></table></div>
-    <p class="limit">A warning fires when the lane's monitor projects the hottest inlet will reach 27.0 C within 10 minutes, from the trend or from the airflow. The recovery estimate is made once the plant can carry the load again; actual is when the hall settled.</p>
+    <p class="limit">A warning fires when the lane's monitor projects the hottest inlet will reach 27.0 C within 10 minutes, from the trend or from the airflow. The recovery estimate uses only what a controller in that lane could know at that minute: its readings, equipment states and the countdowns the equipment reports, such as a standby chiller starting; never the fault schedule. It gives no number while the plant is short of the load, equipment is down or the hall is settling above its target, and says what it is waiting for. Each estimate shows its spread, and low confidence where the fit has little to go on. Actual is when the hall settled within 0.5 C of its level before the disturbance and held 5 minutes. Its measured error is the last line of the statistics table.</p>
     <h2>Statistics for <span id="statsScen">this scenario</span>, every run</h2>
     <div class="scroll"><table class="tbl" id="statsT"></table></div>
     <p class="limit">Mean plus or minus standard deviation, the worst run, and n, the number of runs behind each figure. Rule based, PID and MPC: 30 seeds each, live simulation. Claude and Hybrid: the runs recorded within the API budget, so n is smaller and differs by scenario; a recorded run that never settled after a fault has no recovery time, so that column has its own n. One simplified hall model, not a real site.</p>
@@ -284,6 +320,14 @@ body.h2h .stage{height:auto}
       <input type="range" id="hhTime" min="0" max="180" value="0" step="1" aria-label="Scenario minute">
       <button id="hhView" type="button" style="width:100%;margin-top:6px">Reset camera</button>
       <p class="limit">Speed is simulated seconds per second. Dragging the minute slider runs every lane again from the start to that minute.</p>
+    </details>
+    <details class="sec only-h2h" open><summary>Export this run</summary>
+      <div class="hhexp">
+        <button id="hhExpJson" type="button">Full record, JSON</button>
+        <button id="hhExpSeries" type="button">Time series, CSV</button>
+        <button id="hhExpBoard" type="button">Scoreboard, CSV</button>
+      </div>
+      <p class="limit">Up to the current minute, built in this browser. The JSON holds the scoreboard, every 5 s step of each lane (inlet, IT power, cooling capacity, setpoint, fan speed), the fault log, warnings and recovery estimates with actuals, and every decision as the Why panel shows it. Each file starts with the scenario, seed, lanes, whether each is a live simulation or recorded Claude decisions on this simulator, and the page's commit.</p>
     </details>
 
     <div id="hallBox" hidden>

@@ -9,6 +9,7 @@ import { ruleBased } from '../controllers/rule.js';
 import { pid } from '../controllers/pid.js';
 import { mpc } from '../controllers/mpc.js';
 import { claudeDirect, claudeHybrid, recordedAsk } from '../controllers/claude.js';
+import { attachTrace } from './trace.js';
 
 // Colors: the validated dark categorical palette, one fixed hue per controller (a lane keeps its color in
 // every combination). Recorded lanes are also drawn dashed, so identity never rests on color alone.
@@ -28,7 +29,9 @@ export function makeController(id, recording) {
   if (id === 'mpc') return mpc();
   if (!recording) throw new Error('no recording for ' + id);
   const ask = recordedAsk(recording);
-  return id === 'hybrid' ? claudeHybrid(ask) : claudeDirect(ask);
+  const c = id === 'hybrid' ? claudeHybrid(ask) : claudeDirect(ask);
+  c.recording = recording; c.ask = ask; // for the decision inspector: the recorded replies and the requests made
+  return c;
 }
 
 export class Session {
@@ -41,7 +44,9 @@ export class Session {
     this.lanes = laneIds.map(id => {
       const rec = recordings[id];
       if (rec && (rec.scenario !== scenario.id || rec.seed !== seed)) throw new Error('recording does not match the scenario and seed');
-      return new Lane({ scenario, seed, controller: makeController(id, rec) });
+      const lane = new Lane({ scenario, seed, controller: makeController(id, rec) });
+      attachTrace(lane);
+      return lane;
     });
     this.end = scenario.duration_min * 60;
     this.t = 0;

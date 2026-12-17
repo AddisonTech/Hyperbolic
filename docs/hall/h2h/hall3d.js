@@ -284,5 +284,16 @@ export function buildLaneHall(THREE, quality = QUALITY.high) {
     return { type: u.type, i: u.i };
   }
 
-  return { scene, update, pick, select };
+  // the hall's extent for the camera fit: every fixed mesh and outline (instanced racks sit inside the shell),
+  // and the tallest IT power column above the racks
+  const ext = new THREE.Box3(), part = new THREE.Box3();
+  scene.updateMatrixWorld(true);
+  scene.traverse(o => {
+    if (o === sel || o.isPoints || o.isInstancedMesh || !(o.isMesh || o.isLineSegments) || !o.geometry) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    part.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); ext.union(part);
+  });
+  ext.max.y = Math.max(ext.max.y, 2.62 + 2.6);
+  const bounds = { min: [ext.min.x, ext.min.y, ext.min.z], max: [ext.max.x, ext.max.y, ext.max.z] };
+  return { scene, update, pick, select, bounds };
 }
