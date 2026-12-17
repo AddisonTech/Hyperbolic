@@ -6,11 +6,19 @@
 import { LANES } from './core.js';
 import * as P from '../sim/params.js';
 
+const fin = v => typeof v === 'number' && Number.isFinite(v);
 export const CHARTS = [
-  { key: 'max', title: 'Hottest rack inlet', unit: 'C', fmt: v => v.toFixed(1) + ' C', floor: 18, limit: P.INLET_LIMIT_C },
-  { key: 'it', title: 'IT power', unit: 'kW', fmt: v => Math.round(v) + ' kW' },
-  { key: 'cap', title: 'Cooling capacity available', unit: 'kW', fmt: v => Math.round(v) + ' kW', zero: true },
+  { key: 'max', title: 'Hottest rack inlet', unit: 'C', fmt: v => (fin(v) ? v.toFixed(1) + ' C' : 'no reading'), floor: 18, limit: P.INLET_LIMIT_C },
+  { key: 'it', title: 'IT power', unit: 'kW', fmt: v => (fin(v) ? Math.round(v) + ' kW' : 'no reading') },
+  { key: 'cap', title: 'Cooling capacity available', unit: 'kW', fmt: v => (fin(v) ? Math.round(v) + ' kW' : 'no reading'), zero: true },
 ];
+
+// The tooltip at minute m on chart k: every lane's value there, or 'not reached' past where the lane is now.
+export function tipRows(s, k, m) {
+  const c = CHARTS[k];
+  return s.lanes.map((l, i) => { const j = Math.min(l.hist.t.length - 1, Math.round(m * 60 / 15));
+    return j >= 0 && l.hist.t[j] !== undefined && l.hist.t[j] / 60 <= m + 0.25 ? [LANES[s.ids[i]], c.fmt(l.hist[c.key][j])] : [LANES[s.ids[i]], 'not reached']; });
+}
 const INK = '#e9f2f3', DIM = '#93a8ad', GRID = 'rgba(255,255,255,.08)', BAND = 'rgba(255,255,255,.06)';
 const PAD = { l: 52, r: 74, t: 22, b: 22 };
 
@@ -53,7 +61,7 @@ export class TrendCharts {
       if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
       const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
       let lo = c.floor ?? Infinity, hi = c.limit ? c.limit + 1 : -Infinity;
-      for (const l of s.lanes) for (const v of l.hist[c.key]) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      for (const l of s.lanes) for (const v of l.hist[c.key]) { if (!fin(v)) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
       const R = niceRange(lo, hi, c.zero);
       const X = m => PAD.l + (w - PAD.l - PAD.r) * m / end, Y = v => PAD.t + (h - PAD.t - PAD.b) * (1 - (v - R.lo) / (R.hi - R.lo));
       // faults
@@ -81,8 +89,7 @@ export class TrendCharts {
       if (this.hoverOn === cv) {
         const m = Math.max(0, Math.min(end, (this.hoverX - PAD.l) / (w - PAD.l - PAD.r) * end));
         g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(X(m) + 0.5, PAD.t); g.lineTo(X(m) + 0.5, h - PAD.b); g.stroke();
-        tipLines = { m, k, rows: s.lanes.map((l, i) => { const j = Math.min(l.hist.t.length - 1, Math.round(m * 60 / 15));
-          return j >= 0 && l.hist.t[j] !== undefined && l.hist.t[j] / 60 <= m + 0.25 ? [LANES[s.ids[i]], c.fmt(l.hist[c.key][j])] : [LANES[s.ids[i]], 'not reached']; }), cv, x: X(m) };
+        tipLines = { m, k, rows: tipRows(s, k, m), cv, x: X(m) };
       }
     });
     if (tipLines) this.showTip(tipLines); else if (this.tip) this.tip.hidden = true;
