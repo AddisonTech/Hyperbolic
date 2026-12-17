@@ -1,0 +1,35 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "trip_during_spike",
+ "name": "Chiller trip during a load spike",
+ "description": "Utilization rises 0.30 on every rack for two hours from 10:00, as the Python testbed's load_spike. At 10:30, in the spike, CH-1 trips and the standby fails to start: the plant runs on one chiller for an hour.",
+ "start": {
+  "day": 25,
+  "hour": 9,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "spike_all",
+   "kind": "load_spike",
+   "label": "Utilization 0.30 higher on every rack",
+   "at_min": 20,
+   "until_min": 140,
+   "params": {
+    "util_add": 0.3
+   }
+  },
+  {
+   "id": "trip_ch1_nostandby",
+   "kind": "chiller_trip",
+   "label": "CH-1 trips and the standby fails to start",
+   "at_min": 50,
+   "until_min": 110,
+   "params": {
+    "chiller": "CH-1",
+    "standby_fails": true
+   }
+  }
+ ]
+}

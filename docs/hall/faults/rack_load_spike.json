@@ -1,0 +1,31 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "rack_load_spike",
+ "name": "Rack load spike",
+ "description": "A burst job on six racks in row 2 (racks 4 to 9) draws 1.8 times their power for 90 minutes: a local hot spot in the center cold aisle.",
+ "start": {
+  "day": 12,
+  "hour": 11,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "spike_row2",
+   "kind": "rack_load_spike",
+   "label": "Row 2 racks 4 to 9 at 1.8 times their power",
+   "at_min": 20,
+   "until_min": 110,
+   "params": {
+    "racks": [
+     {
+      "row": 1,
+      "from": 3,
+      "to": 8
+     }
+    ],
+    "power_mult": 1.8
+   }
+  }
+ ]
+}

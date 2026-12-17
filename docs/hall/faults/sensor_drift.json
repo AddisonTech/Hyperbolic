@@ -1,0 +1,26 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "sensor_drift",
+ "name": "Supply air sensor drift",
+ "description": "The supply air sensor on CRAH-2 drifts low by 0.06 C a minute, to 6.0 C low. CRAH-2 follows its sensor, so its real supply air runs warmer than the setpoint while every reading of it looks right. The sensor is recalibrated after two hours and ten minutes.",
+ "start": {
+  "day": 13,
+  "hour": 11,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "drift_crah2",
+   "kind": "sensor_drift",
+   "label": "CRAH-2 supply air sensor drifts 0.06 C a minute low, to 6.0 C",
+   "at_min": 20,
+   "until_min": 150,
+   "params": {
+    "crah": "CRAH-2",
+    "rate_c_per_min": -0.06,
+    "max_c": -6
+   }
+  }
+ ]
+}

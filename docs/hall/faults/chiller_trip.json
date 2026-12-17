@@ -1,0 +1,26 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "chiller_trip",
+ "name": "Single chiller trip",
+ "description": "CH-1 trips at noon on the busiest afternoon of the month. The standby, CH-3, starts by itself and carries load 30 minutes later. CH-1 is reset after 2 hours.",
+ "start": {
+  "day": 4,
+  "hour": 11,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "trip_ch1",
+   "kind": "chiller_trip",
+   "label": "CH-1 trips; the standby starts after 30 minutes",
+   "at_min": 20,
+   "until_min": 140,
+   "params": {
+    "chiller": "CH-1",
+    "standby_fails": false,
+    "standby_start_s": 1800
+   }
+  }
+ ]
+}

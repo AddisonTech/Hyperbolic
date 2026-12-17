@@ -1,0 +1,27 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "containment_breach",
+ "name": "Partial containment breach",
+ "description": "The east doors of hot aisle pod B (rows 3 and 4) are propped open for two hours. Hot air spills into the cold zones at that end, most at the door and less along the rows.",
+ "start": {
+  "day": 6,
+  "hour": 11,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "breach_podb",
+   "kind": "containment_breach",
+   "label": "Pod B east doors open",
+   "at_min": 20,
+   "until_min": 140,
+   "params": {
+    "pod": 1,
+    "end": "east",
+    "eps": 0.25,
+    "decay": 0.55
+   }
+  }
+ ]
+}

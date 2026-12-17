@@ -1,0 +1,28 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "utility_loss",
+ "name": "Utility loss with generator start",
+ "description": "The utility feed is lost. The UPS carries the IT load; CRAH fans and chillers stop until the generator is on 20 seconds later. Fans restart 10 seconds after that; CH-1 restarts after 5 minutes and CH-2 after 7, each ramping over 2 minutes. The utility returns after an hour with a closed transition.",
+ "start": {
+  "day": 5,
+  "hour": 11,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "utility",
+   "kind": "utility_loss",
+   "label": "Utility lost; generator on after 20 s; chillers restart at 5 and 7 minutes",
+   "at_min": 20,
+   "until_min": 80,
+   "params": {
+    "generator_start_s": 20,
+    "chiller_restart_s": [
+     300,
+     420
+    ]
+   }
+  }
+ ]
+}

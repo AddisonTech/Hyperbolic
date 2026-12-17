@@ -1,0 +1,36 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "cascade",
+ "name": "Cascading chiller trip into CRAH failure",
+ "description": "CH-2 trips at noon on a busy afternoon; the standby starts after 30 minutes. 25 minutes after the trip, with the plant still short, CRAH-1 fails. CH-2 is reset after 2 hours, CRAH-1 is repaired 10 minutes later.",
+ "start": {
+  "day": 18,
+  "hour": 11,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "trip_ch2",
+   "kind": "chiller_trip",
+   "label": "CH-2 trips; the standby starts after 30 minutes",
+   "at_min": 20,
+   "until_min": 140,
+   "params": {
+    "chiller": "CH-2",
+    "standby_fails": false,
+    "standby_start_s": 1800
+   }
+  },
+  {
+   "id": "crah1_fail",
+   "kind": "crah_failure",
+   "label": "CRAH-1 fan fails",
+   "at_min": 45,
+   "until_min": 150,
+   "params": {
+    "crah": "CRAH-1"
+   }
+  }
+ ]
+}

@@ -51,3 +51,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scripts/check_authors.py
+
+  hall-js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Data hall head-to-head model, envelope, monitor and controllers
+        run: node --test tests/hall/test_hall_sim.mjs
