@@ -155,3 +155,19 @@ test('after a handoff MPC runs live from the exact state at that step, one way',
   for (const k of ['step', 't_s', 'minute', 'time_to_limit_min', 'mpc_peak_c', 'reason']) assert.ok(handoff[k] !== undefined && handoff[k] !== null, k);
   assert.equal(handoff.t_s, handoff.step * 60);
 });
+
+test('the handoff and its reason show on the lane and in the Why panel', async () => {
+  const { Session } = await import('../../docs/hall/h2h/core.js');
+  const { explain } = await import('../../docs/hall/h2h/inspect.js');
+  const { whyNodes, nodeTexts, handText, handoffCell } = await import('../../docs/hall/h2h/text.js');
+  const s = new Session({ scenario: read('faults/rack_load_spike.json'), seed: 1, laneIds: ['claude', 'guard'], recordings: { claude: read('data/claude_scenarios/rack_load_spike_seed1.json') } });
+  assert.equal(handText(s.lanes[1]), '');
+  s.advanceTo(s.end);
+  const l = s.lanes[1], h = l.controller.handoff, at = l.decisions.findIndex(d => d.t >= h.t_s);
+  const words = i => whyNodes(l, 'guard', i).flatMap(n => nodeTexts(n)).map(x => x.text).join('\n');
+  assert.equal(handText(l), 'Handed to MPC at minute ' + h.minute); assert.ok(handoffCell(l).includes(h.reason));
+  assert.ok(words(at).includes(h.reason)); assert.match(words(at), /MPC, 15 minute horizon/);
+  assert.match(words(at - 1), /with the guard watching/); assert.match(words(at - 1), /The guard at minute/);
+  assert.equal(explain(l, 'guard', at - 1).control, 'claude'); assert.equal(explain(l, 'guard', at).claude, undefined);
+  assert.equal(handText(s.lanes[0]), ''); assert.equal(handoffCell(s.lanes[0]), 'does not hand over');
+});

@@ -6,7 +6,7 @@
 // it, a score read before the first fault) are worded for what that state means.
 
 import * as P from '../sim/params.js';
-import { LANES } from './core.js';
+import { LANES, handoffOf } from './core.js';
 import { explain } from './inspect.js';
 
 export const fmt = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '-');
@@ -46,6 +46,17 @@ export function warnBadge(lane) {
 export function footText(lane, t) {
   const rn = recNow(lane.trace.est, t);
   return 'Hottest inlet ' + f1(lane.sim.maxInlet) + ' C, setpoint ' + f1(lane.cur.sp) + ' C, fans ' + pct(lane.cur.fan) + '%' + (rn ? '. ' + rn : '');
+}
+
+// The mark on a lane once the hall has been handed to MPC.
+export function handText(lane) {
+  const h = handoffOf(lane);
+  return h ? (lane.controller.id === 'selfyield' ? 'Claude yielded to MPC at minute ' : 'Handed to MPC at minute ') + fmt(h.minute, 0) : '';
+}
+export function handoffCell(lane) {
+  const h = handoffOf(lane), id = lane.controller.id;
+  if (h) return mmss(h.t_s) + ': ' + (id === 'selfyield' ? 'Claude yielded. ' : '') + h.reason;
+  return id === 'guard' || id === 'selfyield' ? 'not so far; Claude has the hall' : 'does not hand over';
 }
 
 // ---- recovery estimate text (the page's estimate, h2h/recovery.js) ----
@@ -93,15 +104,15 @@ export function bestText(order, final) {
   return (final ? 'Handled it best: ' : 'Leading so far: ') + order.filter(o => o.place === 1).map(o => LANES[o.id].label).join(' and ') + '.';
 }
 
-// ---- warnings and recovery table: [warnings, limit crossings, recovery] ----
-export const WARN_HEAD = ['Lane', 'Warnings', 'Limit crossings', 'Recovery, estimate against actual'];
+// ---- warnings and recovery table: [warnings, limit crossings, handoff, recovery] ----
+export const WARN_HEAD = ['Lane', 'Warnings', 'Limit crossings', 'Handoff to MPC', 'Recovery, estimate against actual'];
 export function warnRow(lane, t) {
   const m = lane.monitor, est = lane.trace.est;
   const wl = m.warnings.map(w => mmss(w.t_on) + ' (' + (w.ttl_at_on_s === null ? 'within 1.0 C of the limit and rising' : w.by) + ')');
   const cl = m.crossings.map(x => mmss(x.t) + (x.warned && Number.isFinite(x.lead_s) ? ', warned ' + Math.round(x.lead_s) + ' s before' : ', not warned'));
   const rl = est.episodes.map(e => recText(e, t));
   if (est.now.state === 'waiting' || est.now.state === 'settling') rl.push('now: ' + est.now.text);
-  return [wl.length ? wl.join('; ') : 'none', cl.length ? cl.join('; ') : 'none', rl.length ? rl.join('; ') : 'no recovery tracked yet'];
+  return [wl.length ? wl.join('; ') : 'none', cl.length ? cl.join('; ') : 'none', handoffCell(lane), rl.length ? rl.join('; ') : 'no recovery tracked yet'];
 }
 
 // ---- statistics table ----
@@ -114,7 +125,7 @@ export function statsCells(r) {
 }
 export function recErrText(re) {
   const d = re.display, df = re.display_forward, m = re.monitor;
-  return 'Estimated minus actual, every lane and run: mean absolute error ' + f2(d.meanAbs) + ' min, median ' + f2(d.medianAbs) + ', 90th percentile ' + f2(d.p90abs) + ', n ' + d.n +
+  return 'Estimated minus actual, every run of the five lanes other than Guard and Self yield: mean absolute error ' + f2(d.meanAbs) + ' min, median ' + f2(d.medianAbs) + ', 90th percentile ' + f2(d.p90abs) + ', n ' + d.n +
     (df.n ? ' (of these, ' + df.n + ' made while the hall was still above its target: mean absolute error ' + f2(df.meanAbs) + ' min)' : ' (none made while the hall was still above its target)') +
     '. The monitor\'s estimate in the scores: mean absolute error ' + f2(m.meanAbs) + ' min, n ' + m.n + '.';
 }
@@ -190,6 +201,31 @@ function replyBlock(c, laneId, title) {
     h('pre', 'given', c.readings_given === null ? 'not available' : JSON.stringify(c.readings_given, null, 1), { verbatim: true })], { k: laneId + ':given:' + title }));
   return h('div', 'blk', kids);
 }
+function mpcBlock(m) {
+  const table = h('table', 'mini', [h('tr', null, ['Minute', 'Setpoint, C', 'Fans, %', 'Hottest inlet, C'].map(t => h('th', null, t))),
+    ...m.prediction.map(p => h('tr', null, [num(p.minute), f2(p.setpoint_c), f1(p.fan_pct), f2(p.inlet_c)].map(v => h('td', null, v))))]);
+  return [h('div', 'blk', [h('b', null, 'MPC, ' + num(m.horizon_min) + ' minute horizon'),
+    h('p', null, 'Chosen: toward ' + num(m.chosen.toward_setpoint_c) + ' C and fans ' + num(m.chosen.toward_fan_pct) + '%; this minute ' + f2(m.chosen.first_setpoint_c) + ' C and ' + f1(m.chosen.first_fan_pct) + '%. Predicted hottest inlet ' + f2(m.chosen.predicted_inlet_end_c) + ' C at the end.'),
+    h('p', null, 'Cost ' + num(m.cost.total) + ': energy ' + num(m.cost.energy) + ', soft inlet penalty ' + num(m.cost.soft_penalty) + ', hard inlet penalty ' + num(m.cost.hard_penalty) + '.'),
+    h('p', null, 'Binding: ' + m.binding.join('; ') + '.'),
+    h('p', 'dim', 'Model offset ' + num(m.model.offset_c) + ' C, chilled water warming ' + num(m.model.chilled_water_warming_c_per_min) + ' C per minute, ' + num(m.model.running_crahs) + ' cooling units running.'),
+    h('details', null, [h('summary', null, 'Prediction, minute by minute'), table], { k: 'mpc:prediction' })])];
+}
+// Guard and Self yield: who has the hall and why, then that controller's own record.
+function handoffBody(x, id) {
+  const h0 = x.handoff, kids = [h('b', null, 'Who has the hall')];
+  if (h0) {
+    kids.push(h('p', null, (id === 'selfyield' ? 'MPC, live. Claude yielded at minute ' : 'MPC, live. The guard took the hall from Claude at minute ') + num(h0.minute) + ', for the rest of the run.'));
+    kids.push(h('p', null, (id === 'selfyield' ? 'Claude\'s reason, as recorded: ' : 'Reason: ') + h0.reason, { verbatim: id === 'selfyield' }));
+  } else kids.push(h('p', null, id === 'selfyield' ? 'Claude. It may yield to MPC at any of its decisions and has not.' : 'Claude, from its recorded decisions, with the guard watching.'));
+  const c = x.guard && !h0 ? x.guard.check : null;
+  if (c) kids.push(h('p', 'dim', 'The guard at minute ' + num(c.minute) + ': ' + (c.time_to_limit_min === null ? 'no projection reaches the limit' : 'limit projected in ' + f1(c.time_to_limit_min) + ' min') + ' (it acts at ' + num(x.guard.window_min) +
+    ' min or less); MPC from this state projected to peak at ' + f1(c.mpc_peak_c) + ' C over ' + num(x.guard.horizon_min) + ' min' + (c.near && !c.holds ? ', over the limit too, so it does not hand over' : '') + '.'));
+  const out = [h('div', 'blk', kids)];
+  if (x.claude) out.push(replyBlock(x.claude, id, 'Claude\'s reply'));
+  if (x.mpc) out.push(...mpcBlock(x.mpc));
+  return out;
+}
 function whyBody(x, id) {
   if (id === 'rule') {
     const r = x.rule.readings;
@@ -197,17 +233,8 @@ function whyBody(x, id) {
       h('p', 'dim', 'Hottest inlet ' + f2(r.max_inlet_c) + ' C against the ' + f1(r.inlet_limit_c) + ' C limit; supply air ' + (r.supply_air_c === null ? 'not measured' : f2(r.supply_air_c) + ' C') + '.')])];
   }
   if (id === 'pid') return [pidBlock(x.pid, 'PID loop on the supply air setpoint'), fanBlock(x.fan)];
-  if (id === 'mpc') {
-    const m = x.mpc;
-    const table = h('table', 'mini', [h('tr', null, ['Minute', 'Setpoint, C', 'Fans, %', 'Hottest inlet, C'].map(t => h('th', null, t))),
-      ...m.prediction.map(p => h('tr', null, [num(p.minute), f2(p.setpoint_c), f1(p.fan_pct), f2(p.inlet_c)].map(v => h('td', null, v))))]);
-    return [h('div', 'blk', [h('b', null, 'MPC, ' + num(m.horizon_min) + ' minute horizon'),
-      h('p', null, 'Chosen: toward ' + num(m.chosen.toward_setpoint_c) + ' C and fans ' + num(m.chosen.toward_fan_pct) + '%; this minute ' + f2(m.chosen.first_setpoint_c) + ' C and ' + f1(m.chosen.first_fan_pct) + '%. Predicted hottest inlet ' + f2(m.chosen.predicted_inlet_end_c) + ' C at the end.'),
-      h('p', null, 'Cost ' + num(m.cost.total) + ': energy ' + num(m.cost.energy) + ', soft inlet penalty ' + num(m.cost.soft_penalty) + ', hard inlet penalty ' + num(m.cost.hard_penalty) + '.'),
-      h('p', null, 'Binding: ' + m.binding.join('; ') + '.'),
-      h('p', 'dim', 'Model offset ' + num(m.model.offset_c) + ' C, chilled water warming ' + num(m.model.chilled_water_warming_c_per_min) + ' C per minute, ' + num(m.model.running_crahs) + ' cooling units running.'),
-      h('details', null, [h('summary', null, 'Prediction, minute by minute'), table], { k: 'mpc:prediction' })])];
-  }
+  if (id === 'mpc') return mpcBlock(x.mpc);
+  if (id === 'guard' || id === 'selfyield') return handoffBody(x, id);
   if (id === 'claude') return [replyBlock(x.claude, id, 'Claude\'s reply')];
   const hy = x.hybrid, kids = [h('b', null, 'Which layer moved'), h('p', null, hy.layer + '.'),
     h('p', 'dim', 'Supervisor now: inlet target ' + f1(hy.target_c) + ' C, fan floor ' + num(hy.fan_floor_pct) + '%, mode ' + hy.mode + '.')];
@@ -226,5 +253,58 @@ export function nodeTexts(n, out = [], verbatim = false) {
   const v = verbatim || !!(n.attrs && n.attrs.verbatim);
   if (n.text !== null) out.push({ text: n.text, verbatim: v });
   if (n.kids) n.kids.forEach(k => nodeTexts(k, out, v));
+  return out;
+}
+
+// ---- guard and self yield results (data/guard/summary.json, tools/guard_check.mjs) ----
+const pc = v => (typeof v === 'number' && Number.isFinite(v) ? fmt(100 * v, 1) + '%' : '-');
+const runsN = n => n + (n === 1 ? ' run' : ' runs');
+const GUARD_HEAD = ['Scenario', 'Runs', 'Claude alone, min over', 'MPC alone, min over', 'Guard, min over', 'Removed', 'Peak inlet, Claude / MPC / Guard, C', 'Energy, Claude / MPC / Guard, kWh',
+  'Handoffs', 'Mean lead, min', 'False', 'Missed', 'Too late', 'Worse than Claude, minutes / energy'];
+const guardCells = s => [String(s.n), f2(s.claude.minutes_over_limit), f2(s.mpc.minutes_over_limit), f2(s.guard.minutes_over_limit), s.claude_over_total_min > 0 ? pc(s.share_removed) : 'never over',
+  [s.claude, s.mpc, s.guard].map(x => f1(x.peak_inlet_c)).join(' / '), [s.claude, s.mpc, s.guard].map(x => fmt(x.energy_kwh, 0)).join(' / '),
+  s.handoffs + (s.handoff_min ? ', mean minute ' + f1(s.handoff_min.mean) : ''), s.lead_min ? f1(s.lead_min.mean) + ' (n ' + s.lead_min.n + ')' : '-',
+  String(s.false_handoffs), String(s.missed_handoffs), String(s.late_handoffs), s.worse_minutes + ' / ' + s.worse_energy];
+const YIELD_HEAD = ['Scenario', 'Runs', 'Self yield, min over', 'MPC alone, min over', 'Peak inlet, Self yield / MPC, C', 'Energy, Self yield / MPC, kWh', 'Yields', 'Before the guard', 'Guard rule fired', 'False',
+  'Same seed as Claude alone: runs, Claude / Self yield min over', 'Worse than Claude'];
+const yieldCells = s => [String(s.n), f2(s.selfyield.minutes_over_limit), f2(s.mpc.minutes_over_limit), f1(s.selfyield.peak_inlet_c) + ' / ' + f1(s.mpc.peak_inlet_c), fmt(s.selfyield.energy_kwh, 0) + ' / ' + fmt(s.mpc.energy_kwh, 0),
+  s.yields + (s.yield_min ? ', mean minute ' + f1(s.yield_min.mean) : ''), String(s.before_guard), String(s.guard_would_fire), s.false_yields + (s.false_not_known ? ', ' + s.false_not_known + ' not known' : ''),
+  s.paired.n ? s.paired.n + ', ' + f2(s.paired.claude.minutes_over_limit) + ' / ' + f2(s.paired.selfyield.minutes_over_limit) : 'none', String(s.paired.worse_minutes)];
+
+function resultTable(head, group, cells, names) {
+  const rows = Object.entries(group.scenarios).map(([id, s]) => [names[id] || id, ...cells(s)]);
+  if (rows.length > 1) rows.push(['All', ...cells(group.all)]);
+  return h('div', 'scroll', [h('table', 'tbl', [h('thead', null, [h('tr', null, head.map(t => h('th', null, t)))]), h('tbody', null, rows.map(r => h('tr', null, r.map(c => h('td', null, c)))))])]);
+}
+
+// Where a supervised lane did worse than Claude alone or worse than MPC alone, by scenario, in words.
+function lossText(group, lane, names) {
+  const S = Object.entries(group.scenarios), list = a => a.map(([id]) => names[id] || id).join(', ');
+  const vsMpc = S.filter(([, s]) => s[lane].minutes_over_limit > s.mpc.minutes_over_limit);
+  const worse = S.filter(([, s]) => (lane === 'guard' ? s.worse_minutes : s.paired.worse_minutes) > 0);
+  return (worse.length ? 'More minutes over the limit than Claude alone in at least one run on: ' + list(worse) + '. ' : 'No run had more minutes over the limit than Claude alone. ') +
+    (vsMpc.length ? 'Lost to MPC alone on mean minutes over the limit on: ' + list(vsMpc) + '.' : 'Not behind MPC alone on mean minutes over the limit on any scenario.');
+}
+
+export function resultNodes(g, scenarios) {
+  const names = Object.fromEntries(scenarios.map(s => [s.id, s.name || s.id])), p = (t, cls) => h('p', cls || null, t), out = [];
+  const guardPart = (title, x, held) => { // held: the held out scenarios
+    const a = x.all; if (!a) return;
+    out.push(h('h3', null, title), p((a.claude_over_total_min > 0 ? 'The guard removed ' + pc(a.share_removed) + ' of Claude\'s time over the limit (' + f1(a.claude_over_total_min) + ' to ' + f1(a.guard_over_total_min) + ' minutes over ' + runsN(a.n) + ').' :
+      'Claude alone never went over the limit in ' + runsN(a.n) + ', so there was nothing to remove; the guard finished with ' + f1(a.guard_over_total_min) + ' minutes over.') +
+      ' Handoffs: ' + a.handoffs + '. False: ' + a.false_handoffs + '. Missed: ' + a.missed_handoffs + '. Too late, at or after Claude alone had crossed: ' + a.late_handoffs + '. ' +
+      'The bar set before any run was at least half removed with no run made worse on minutes: ' + (a.share_removed >= 0.5 && a.worse_minutes === 0 ? 'met.' : 'not met.') + (held ? ' One run per scenario, so this is thin evidence.' : '')),
+    p(lossText(x, 'guard', names)), resultTable(GUARD_HEAD, x, guardCells, names));
+  };
+  const yieldPart = (title, x) => {
+    const a = x.all; if (!a) return;
+    out.push(h('h3', null, title), p((a.yields ? 'Claude yielded in ' + a.yields + ' of ' + runsN(a.n) + ', ' + a.before_guard + ' of them before the guard would have forced it.' : 'Claude never yielded, in ' + runsN(a.n) + ', so MPC never took over.') + ' Counting the runs where the guard rule fired or Claude went over, it yielded first in ' +
+      a.counted_before + ' of ' + a.counted + '. False yields, where Claude alone on the same seed never went over: ' + a.false_yields + (a.false_not_known ? ' (' + a.false_not_known + ' more have no Claude alone run to compare)' : '') + '.'),
+    p(lossText(x, 'selfyield', names)), resultTable(YIELD_HEAD, x, yieldCells, names));
+  };
+  guardPart('Guard on the eight scenarios its thresholds were picked on', g.guard.tuning, false);
+  guardPart('Guard on the three held out scenarios', g.guard.held_out, true);
+  yieldPart('Self yield on the eight scenarios', g.selfyield.tuning);
+  yieldPart('Self yield on the three held out scenarios', g.selfyield.held_out);
   return out;
 }

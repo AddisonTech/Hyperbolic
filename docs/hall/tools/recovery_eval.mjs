@@ -1,15 +1,16 @@
-// Recovery estimate error, estimated minus actual, over every scenario, every lane and every seed on disk:
+// Recovery estimate error, estimated minus actual, over the eight scenarios, five lanes and every seed on disk:
 // rule based, PID and MPC on seeds 1 to 30, Claude and Hybrid on each recorded seed. Reports the monitor's
 // estimate (sim/monitor.js, which the recordings' scores hold and which must not change) and the display
 // estimator (h2h/recovery.js) side by side.
 //   node docs/hall/tools/recovery_eval.mjs [--find EST ACT] [--write]
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { Lane } from '../sim/lane.js';
-import { makeController, LANE_IDS } from '../h2h/core.js';
+import { makeController } from '../h2h/core.js';
 import { RecoveryEstimator, estimatorInput, errorStats } from '../h2h/recovery.js';
 
 const HERE = new URL('../', import.meta.url);
 const json = p => JSON.parse(readFileSync(new URL(p, HERE), 'utf8'));
+const LANE_IDS = ['rule', 'pid', 'mpc', 'claude', 'hybrid']; // the locked figures are over these
 const DIR = { claude: 'data/claude_scenarios/', hybrid: 'data/hybrid_scenarios/' };
 
 export function runs() {

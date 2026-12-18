@@ -1,27 +1,35 @@
 // Head to head: 2 to 4 lanes on one scenario and one seed, on one clock. No DOM here, so Node tests drive the
 // same code the page does. Live lanes (rule based, PID, MPC) run their controller in the browser; recorded
-// lanes (Claude, Hybrid) replay Claude's recorded replies through the same prompt code, envelope and simulator.
+// lanes (Claude, Hybrid, Self yield) replay Claude's recorded replies through the same prompt code, envelope and
+// simulator. Guard replays the Claude recording with the guard, and MPC after a handoff, running live.
 
 import * as P from '../sim/params.js';
-import { Lane } from '../sim/lane.js';
+import { HallLane } from '../sim/hall_lane.js';
 import { laneScore, rank } from '../sim/score.js';
 import { ruleBased } from '../controllers/rule.js';
 import { pid } from '../controllers/pid.js';
 import { mpc } from '../controllers/mpc.js';
 import { claudeDirect, claudeHybrid, recordedAsk } from '../controllers/claude.js';
+import { guarded } from '../controllers/guard.js';
+import { selfYield } from '../controllers/selfyield.js';
 import { attachTrace } from './trace.js';
 
 // Colors: the validated dark categorical palette, one fixed hue per controller (a lane keeps its color in
-// every combination). Recorded lanes are also drawn dashed, so identity never rests on color alone.
+// every combination). Recorded lanes are also drawn dashed, so identity never rests on color alone; Guard and
+// Self yield turn solid at a handoff, where MPC runs live. `rec` is the recording a lane needs.
 export const LANES = {
   rule: { label: 'Rule based', kind: 'live', color: '#338ced', dash: false },
   pid: { label: 'PID', kind: 'live', color: '#e76624', dash: false },
   mpc: { label: 'MPC', kind: 'live', color: '#00a888', dash: false },
-  claude: { label: 'Claude', kind: 'recorded', color: '#d28e05', dash: true },
-  hybrid: { label: 'Hybrid', kind: 'recorded', color: '#e24d8b', dash: true },
+  claude: { label: 'Claude', kind: 'recorded', color: '#d28e05', dash: true, rec: 'claude' },
+  hybrid: { label: 'Hybrid', kind: 'recorded', color: '#e24d8b', dash: true, rec: 'hybrid' },
+  guard: { label: 'Guard', kind: 'guard', color: '#7c6cf0', dash: true, rec: 'claude' },
+  selfyield: { label: 'Self yield', kind: 'recorded', color: '#c8503c', dash: true, rec: 'selfyield' },
 };
 export const LANE_IDS = Object.keys(LANES);
-export const KIND_TEXT = { live: 'live simulation', recorded: 'recorded Claude decisions on this simulator' };
+export const KIND_TEXT = { live: 'live simulation', recorded: 'recorded Claude decisions on this simulator',
+  guard: 'recorded Claude decisions with a live guard and live MPC after handoff' };
+export const REC_DIR = { claude: 'data/claude_scenarios/', hybrid: 'data/hybrid_scenarios/', selfyield: 'data/selfyield_scenarios/' };
 
 export function makeController(id, recording) {
   if (id === 'rule') return ruleBased();
@@ -29,22 +37,22 @@ export function makeController(id, recording) {
   if (id === 'mpc') return mpc();
   if (!recording) throw new Error('no recording for ' + id);
   const ask = recordedAsk(recording);
-  const c = id === 'hybrid' ? claudeHybrid(ask) : claudeDirect(ask);
+  const c = id === 'hybrid' ? claudeHybrid(ask) : id === 'selfyield' ? selfYield(ask) : id === 'guard' ? guarded(claudeDirect(ask)) : claudeDirect(ask);
   c.recording = recording; c.ask = ask; // for the decision inspector: the recorded replies and the requests made
   return c;
 }
 
 export class Session {
-  // recordings: { claude: rec, hybrid: rec } for the recorded lanes in laneIds
+  // recordings: { claude, hybrid, selfyield }, the ones the lanes in laneIds need (LANES[id].rec)
   constructor({ scenario, seed, laneIds, recordings = {} }) {
     if (laneIds.length < 2 || laneIds.length > 4) throw new Error('pick 2 to 4 lanes');
     this.scenario = scenario;
     this.seed = seed;
     this.ids = laneIds.slice();
     this.lanes = laneIds.map(id => {
-      const rec = recordings[id];
+      const rec = recordings[LANES[id].rec];
       if (rec && (rec.scenario !== scenario.id || rec.seed !== seed)) throw new Error('recording does not match the scenario and seed');
-      const lane = new Lane({ scenario, seed, controller: makeController(id, rec) });
+      const lane = new HallLane({ scenario, seed, controller: makeController(id, rec) });
       attachTrace(lane);
       return lane;
     });
@@ -79,6 +87,29 @@ export class Session {
 
   // Best lane by the pre-set rule (score.js RANK_RULE); `final` is false while the scenario is still running.
   ranking() { return { final: this.done, order: rank(this.scores()) }; }
+}
+
+// The handoff to MPC in a lane so far, or null: the guard's record, or Claude's yield.
+export const handoffOf = lane => lane.controller.handoff || null;
+
+// The statistics files as one { live, recorded } pair: the eight scenarios, the held out ones (heldout.json) and
+// the Guard and Self yield lanes (data/guard/summary.json).
+export function mergeStats(live, recorded, heldout, guard) {
+  const L = { ...live.scenarios }, R = { ...recorded.scenarios };
+  for (const [id, row] of Object.entries(heldout.scenarios)) { const { claude, ...rest } = row; L[id] = rest; R[id] = claude ? { claude } : {}; }
+  for (const [id, row] of Object.entries(guard.stats)) R[id] = { ...R[id], ...row };
+  return { live: { scenarios: L }, recorded: { scenarios: R } };
+}
+
+// The seeds every lane in laneIds can run on a scenario: 1 to 30 for live lanes, the recorded ones otherwise.
+export function seedsFor(recorded, scenarioId, laneIds) {
+  let s = Array.from({ length: 30 }, (_, i) => i + 1);
+  for (const id of laneIds) {
+    if (LANES[id].kind === 'live') continue;
+    const v = recorded.scenarios[scenarioId] && recorded.scenarios[scenarioId][id], have = v ? v.seeds : [];
+    s = s.filter(x => have.includes(x));
+  }
+  return s;
 }
 
 // Statistics for one scenario: live lanes over their seeds, recorded lanes with their real sample counts.

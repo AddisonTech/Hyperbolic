@@ -1,24 +1,27 @@
-// Every string the head to head page shows, and the exports, on all 8 scenarios with every lane: none may read
+// Every string the head to head page shows, and the exports, on all 11 scenarios with every lane: none may read
 // Infinity, NaN, undefined or a bare null where a number belongs.
 // Run: node --test tests/hall/test_h2h_text.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import * as P from '../../docs/hall/sim/params.js';
-import { Session, statsRows } from '../../docs/hall/h2h/core.js';
+import { Session, statsRows, mergeStats, seedsFor, LANE_IDS, REC_DIR } from '../../docs/hall/h2h/core.js';
 import { decisionAt } from '../../docs/hall/h2h/inspect.js';
 import { buildExport } from '../../docs/hall/h2h/export.js';
 import { CHARTS, tipRows } from '../../docs/hall/h2h/charts.js';
 import {
-  clockText, warnBadge, footText, boardCells, bestText, warnRow, statsCells, recErrText, popContent, whyHeadText, whyNodes, nodeTexts, recText, recNow,
+  handText, resultNodes, clockText, warnBadge, footText, boardCells, bestText, warnRow, statsCells, recErrText, popContent, whyHeadText, whyNodes, nodeTexts, recText, recNow,
 } from '../../docs/hall/h2h/text.js';
 
 const HALL = new URL('../../docs/hall/', import.meta.url);
 const read = p => JSON.parse(readFileSync(new URL(p, HALL), 'utf8'));
-const scen = id => read('faults/' + id + '.json');
-const recs = (id, seed) => ({ claude: read('data/claude_scenarios/' + id + '_seed' + seed + '.json'), hybrid: read('data/hybrid_scenarios/' + id + '_seed' + seed + '.json') });
-const SCENARIOS = read('faults/index.json').scenarios;
-const SETS = [['rule', 'pid', 'mpc'], ['claude', 'hybrid']]; // every lane, on its own clock in each session
+const HELD = read('faults_heldout/index.json').scenarios;
+const scen = id => read((HELD.includes(id) ? 'faults_heldout/' : 'faults/') + id + '.json');
+const recs = (id, seed) => Object.fromEntries(Object.entries(REC_DIR).map(([k, dir]) => [k, dir + id + '_seed' + seed + '.json']).filter(([, p]) => existsSync(new URL(p, HALL))).map(([k, p]) => [k, read(p)]));
+const SCENARIOS = [...read('faults/index.json').scenarios, ...HELD];
+const STATS = mergeStats(read('data/stats/live.json'), read('data/stats/recorded.json'), read('data/stats/heldout.json'), read('data/guard/summary.json'));
+// every lane that has a run on the scenario, on its own clock in each session
+const SETS = id => [['rule', 'pid', 'mpc'], ['claude', 'guard', 'selfyield', ...(HELD.includes(id) ? [] : ['hybrid'])]];
 
 const BAD = /Infinity|NaN|undefined|\bnull\b/;
 const BAD_VERBATIM = /Infinity|NaN|undefined/; // a recorded reply or the readings Claude was given: null there is what was sent
@@ -52,7 +55,7 @@ function checkExport(s, where, errs) {
 for (const id of SCENARIOS) {
   test('every string the page shows is a real number or words: ' + id + ', seed 1, every lane', () => {
     const sc = scen(id), rr = recs(id, 1), { errs, add } = checker();
-    for (const ids of SETS) {
+    for (const ids of SETS(id)) {
       const s = new Session({ scenario: sc, seed: 1, laneIds: ids, recordings: rr });
       const whySeen = ids.map(() => new Set());
       const firstFault = Math.min(...sc.faults.map(f => f.at_min)) * 60;
@@ -68,6 +71,7 @@ for (const id of SCENARIOS) {
           const w = at + ' ' + ids[k];
           add(w + ' badge', warnBadge(l).text);
           add(w + ' footer', footText(l, t));
+          add(w + ' handoff mark', handText(l));
           warnRow(l, t).forEach((x, j) => add(w + ' warnings table col ' + j, x));
           const i = decisionAt(l, t);
           if (!whySeen[k].has(i)) { whySeen[k].add(i); for (const n of whyNodes(l, ids[k], i)) for (const x of nodeTexts(n)) add(w + ' why ' + i, x.text, x.verbatim); }
@@ -86,14 +90,38 @@ for (const id of SCENARIOS) {
       checkExport(s, id + ' ' + ids.join('+') + ' end', errs);
     }
     // the statistics table for this scenario
-    const rows = statsRows(read('data/stats/live.json'), read('data/stats/recorded.json'), id);
-    assert.ok(rows.length >= 3, id + ' stats rows');
+    const rows = statsRows(STATS.live, STATS.recorded, id);
+    assert.deepEqual(rows.map(r => r.id), LANE_IDS.filter(l => l !== 'hybrid' || !HELD.includes(id)), id + ' stats rows');
     rows.forEach(r => statsCells(r).forEach((x, j) => add(id + ' stats ' + r.id + ' col ' + j, x)));
     const re = read('data/stats/recovery.json').scenarios[id];
     if (re) add(id + ' recovery error', recErrText(re));
     assert.deepEqual(errs, []);
   });
 }
+
+test('the results section reads as words and real numbers, with held out apart from tuning', () => {
+  const g = read('data/guard/summary.json'), { errs, add } = checker(), nodes = resultNodes(g, SCENARIOS.map(scen));
+  const texts = nodes.flatMap(n => nodeTexts(n)).map(x => x.text);
+  texts.forEach((t, i) => add('results ' + i, t));
+  assert.deepEqual(errs, []);
+  assert.deepEqual(nodes.filter(n => n.tag === 'h3').map(n => n.text), ['Guard on the eight scenarios its thresholds were picked on', 'Guard on the three held out scenarios', 'Self yield on the eight scenarios', 'Self yield on the three held out scenarios']);
+  const all = texts.join('\n');
+  assert.ok(all.includes((100 * g.guard.tuning.all.share_removed).toFixed(1) + '%'));
+  const tables = nodes.filter(n => n.cls === 'scroll').map(n => nodeTexts(n).map(x => x.text).join('|'));
+  for (const id of HELD) { const name = scen(id).name; assert.ok(!tables[0].includes(name) && tables[1].includes(name) && !tables[2].includes(name) && tables[3].includes(name)); }
+});
+
+test('seeds offered for a set of lanes are the ones every recorded lane in it has', () => {
+  for (const id of SCENARIOS) {
+    assert.equal(seedsFor(STATS.recorded, id, ['rule', 'mpc']).length, 30);
+    for (const l of LANE_IDS) for (const seed of seedsFor(STATS.recorded, id, ['mpc', l])) {
+      const rec = { claude: 'claude', guard: 'claude', hybrid: 'hybrid', selfyield: 'selfyield' }[l];
+      if (rec) assert.ok(existsSync(new URL(REC_DIR[rec] + id + '_seed' + seed + '.json', HALL)), id + ' ' + l + ' ' + seed);
+    }
+    assert.equal(seedsFor(STATS.recorded, id, ['mpc', 'hybrid']).length > 0, !HELD.includes(id));
+    assert.ok(seedsFor(STATS.recorded, id, ['mpc', 'claude', 'guard', 'selfyield']).includes(1), id);
+  }
+});
 
 test('the warning badge when the monitor has no time to the limit (trip_during_spike, seed 1)', () => {
   const sc = scen('trip_during_spike'), s = new Session({ scenario: sc, seed: 1, laneIds: ['rule', 'mpc', 'claude', 'hybrid'], recordings: recs('trip_during_spike', 1) });

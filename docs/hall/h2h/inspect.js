@@ -6,13 +6,16 @@
 //   Claude and Hybrid: the reply exactly as recorded, the readings Claude was given and what the envelope
 //   changed; for the Hybrid also the PID terms and which layer moved the output. Nothing is written about
 //   Claude's reasoning beyond the recorded reply.
+//   Guard and Self yield: who has the hall, the handoff and its reason, then that controller's own record; for the
+//   guard also its two projections at that minute.
 // Every record also carries the readings at that step, what was asked, what the envelope applied and why.
 
 import { ENVELOPE as E } from '../sim/envelope.js';
 import { PidLoop, fanFollow, PID_TARGET_C } from '../controllers/pid.js';
 import { mpcPlan } from '../controllers/mpc.js';
 import { HYBRID_TICK_S } from '../controllers/claude_prompt.js';
-import { LANES, KIND_TEXT } from './core.js';
+import { THRESHOLDS } from '../controllers/guard.js';
+import { LANES, KIND_TEXT, handoffOf } from './core.js';
 
 const LOOP = new PidLoop(); // its gains and limits only
 const r = (v, k = 2) => (v === null || v === undefined ? null : Math.round(v * 10 ** k) / 10 ** k);
@@ -72,6 +75,33 @@ function parsedReply(text) {
   try { const v = JSON.parse(text); return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
 }
 
+// MPC's plan from the observation it had, as its own code makes it.
+function mpcRecord(o) {
+  const b = mpcPlan(o, true);
+  const binding = [];
+  if (b.sp1 !== b.sp) binding.push('setpoint rate: ' + r(b.limits.sp_step_c_per_min * 60, 1) + ' C per hour, so this minute only to ' + r(b.sp1, 2) + ' C');
+  if (b.f1 !== b.fan) binding.push('fan rate: ' + b.limits.fan_step_pct_per_min + ' points per minute, so this minute only to ' + r(b.f1, 1) + ' percent');
+  if (b.terms.hard > 0) binding.push('hard inlet penalty: predicted inlet over ' + b.limits.hard_c + ' C');
+  else if (b.terms.soft > 0) binding.push('soft inlet penalty: predicted inlet over ' + b.limits.soft_c + ' C');
+  if (b.sp === b.limits.sp_grid[0]) binding.push('coldest setpoint it may choose, ' + b.limits.sp_grid[0] + ' C');
+  if (b.sp === b.limits.sp_grid[1]) binding.push('warmest setpoint it may choose, ' + b.limits.sp_grid[1] + ' C');
+  if (b.fan === b.limits.fan_grid[1]) binding.push('fans at their maximum, ' + b.limits.fan_grid[1] + ' percent');
+  if (b.fan === b.limits.fan_grid[0]) binding.push('fans at the lowest it may choose, ' + b.limits.fan_grid[0] + ' percent');
+  return {
+    horizon_min: b.limits.horizon_min,
+    prediction: b.path.map(s => ({ minute: s.minute, setpoint_c: r(s.setpoint_c, 2), fan_pct: r(s.fan_pct, 1), inlet_c: r(s.inlet_c, 2) })),
+    chosen: { toward_setpoint_c: b.sp, toward_fan_pct: b.fan, first_setpoint_c: r(b.sp1, 4), first_fan_pct: r(b.f1, 4), predicted_inlet_end_c: r(b.T, 2) },
+    cost: { total: r(b.cost, 1), energy: r(b.terms.energy, 1), soft_penalty: r(b.terms.soft, 1), hard_penalty: r(b.terms.hard, 1) },
+    model: { offset_c: r(b.model.offset_c, 3), chilled_water_warming_c_per_min: r(b.model.chw_warming_c_per_min, 4), running_crahs: b.model.running_crahs },
+    binding: binding.length ? binding : ['nothing binds: the cheapest move by energy'],
+  };
+}
+
+function claudeRecord(lane, d) {
+  const c = recordedCall(lane, d.t);
+  return { reply_text: c.reply_text, model: c.model, readings_given: c.readings_given, note: replyNote(c.reply_text, d) };
+}
+
 export function explain(lane, id, i) {
   const d = lane.decisions[i], e = lane.trace.decides[i];
   if (!d || !e || e.t !== d.t) return null;
@@ -96,28 +126,21 @@ export function explain(lane, id, i) {
     rec.pid = p;
     rec.fan = fanTerms(o.max_inlet_c, PID_TARGET_C, alarmedOf(o));
   } else if (id === 'mpc') {
-    const b = mpcPlan(o, true);
-    const binding = [];
-    if (b.sp1 !== b.sp) binding.push('setpoint rate: ' + r(b.limits.sp_step_c_per_min * 60, 1) + ' C per hour, so this minute only to ' + r(b.sp1, 2) + ' C');
-    if (b.f1 !== b.fan) binding.push('fan rate: ' + b.limits.fan_step_pct_per_min + ' points per minute, so this minute only to ' + r(b.f1, 1) + ' percent');
-    if (b.terms.hard > 0) binding.push('hard inlet penalty: predicted inlet over ' + b.limits.hard_c + ' C');
-    else if (b.terms.soft > 0) binding.push('soft inlet penalty: predicted inlet over ' + b.limits.soft_c + ' C');
-    if (b.sp === b.limits.sp_grid[0]) binding.push('coldest setpoint it may choose, ' + b.limits.sp_grid[0] + ' C');
-    if (b.sp === b.limits.sp_grid[1]) binding.push('warmest setpoint it may choose, ' + b.limits.sp_grid[1] + ' C');
-    if (b.fan === b.limits.fan_grid[1]) binding.push('fans at their maximum, ' + b.limits.fan_grid[1] + ' percent');
-    if (b.fan === b.limits.fan_grid[0]) binding.push('fans at the lowest it may choose, ' + b.limits.fan_grid[0] + ' percent');
-    rec.mpc = {
-      horizon_min: b.limits.horizon_min,
-      prediction: b.path.map(s => ({ minute: s.minute, setpoint_c: r(s.setpoint_c, 2), fan_pct: r(s.fan_pct, 1), inlet_c: r(s.inlet_c, 2) })),
-      chosen: { toward_setpoint_c: b.sp, toward_fan_pct: b.fan, first_setpoint_c: r(b.sp1, 4), first_fan_pct: r(b.f1, 4), predicted_inlet_end_c: r(b.T, 2) },
-      cost: { total: r(b.cost, 1), energy: r(b.terms.energy, 1), soft_penalty: r(b.terms.soft, 1), hard_penalty: r(b.terms.hard, 1) },
-      model: { offset_c: r(b.model.offset_c, 3), chilled_water_warming_c_per_min: r(b.model.chw_warming_c_per_min, 4), running_crahs: b.model.running_crahs },
-      binding: binding.length ? binding : ['nothing binds: the cheapest move by energy'],
-    };
+    rec.mpc = mpcRecord(o);
   } else if (id === 'claude') {
-    const c = recordedCall(lane, d.t);
-    rec.claude = { reply_text: c.reply_text, model: c.model, readings_given: c.readings_given,
-      note: replyNote(c.reply_text, d) };
+    rec.claude = claudeRecord(lane, d);
+  } else if (id === 'guard' || id === 'selfyield') {
+    const ho = handoffOf(lane), after = ho && d.t >= ho.t_s;
+    rec.control = after ? 'mpc' : 'claude';
+    rec.handoff = after ? { ...ho } : null;
+    if (id === 'guard') {
+      const c = lane.trace.checks.findLast(x => x.t_s <= d.t);
+      rec.guard = { window_min: THRESHOLDS.window_min, margin_c: THRESHOLDS.margin_c, horizon_min: THRESHOLDS.horizon_min,
+        check: c ? { minute: c.t_s / 60, time_to_limit_min: c.time_to_limit_s === null ? null : r(c.time_to_limit_s / 60, 1), mpc_peak_c: c.mpc_peak_c, near: c.near, holds: c.holds } : null };
+    }
+    // Claude's reply shows at its own steps, and at the step it yielded
+    if (!after || (id === 'selfyield' && d.t === ho.t_s)) rec.claude = claudeRecord(lane, d);
+    if (after) rec.mpc = mpcRecord(o);
   } else if (id === 'hybrid') {
     const st = e.after, before = e.before;
     const h = { target_c: st.target, fan_floor_pct: st.floor, mode: st.mode };

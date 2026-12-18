@@ -1,9 +1,9 @@
 // Trend charts under the lanes: hottest rack inlet, IT power and cooling capacity over the scenario, one line
 // per lane on shared axes (time 0 to the scenario's end; each chart's value axis is shared by every lane).
-// Lines are 2px; recorded lanes are dashed; each line is named at its end; faults are shaded bands; the
+// Lines are 2px; recorded lanes are dashed, and solid after a handoff to MPC, which is marked on the line; each line is named at its end; faults are shaded bands; the
 // inlet chart has the 27.0 C limit. Hover shows a crosshair and every lane's value at that minute.
 
-import { LANES } from './core.js';
+import { LANES, handoffOf } from './core.js';
 import * as P from '../sim/params.js';
 
 const fin = v => typeof v === 'number' && Number.isFinite(v);
@@ -19,7 +19,7 @@ export function tipRows(s, k, m) {
   return s.lanes.map((l, i) => { const j = Math.min(l.hist.t.length - 1, Math.round(m * 60 / 15));
     return j >= 0 && l.hist.t[j] !== undefined && l.hist.t[j] / 60 <= m + 0.25 ? [LANES[s.ids[i]], c.fmt(l.hist[c.key][j])] : [LANES[s.ids[i]], 'not reached']; });
 }
-const INK = '#e9f2f3', DIM = '#93a8ad', GRID = 'rgba(255,255,255,.08)', BAND = 'rgba(255,255,255,.06)';
+const INK = '#e9f2f3', DIM = '#93a8ad', GRID = 'rgba(255,255,255,.08)', BAND = 'rgba(255,255,255,.06)', SURFACE = '#0b1216';
 const PAD = { l: 52, r: 74, t: 22, b: 22 };
 
 function niceRange(lo, hi, zero) {
@@ -77,14 +77,20 @@ export class TrendCharts {
       if (c.limit) { const y = Y(c.limit); g.strokeStyle = INK; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(PAD.l, y); g.lineTo(w - PAD.r, y); g.stroke(); g.setLineDash([]);
         g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillText('limit 27.0 C', PAD.l + 4, y - 2); }
       // lines and end labels
-      const ends = [];
+      const ends = [], marks = [];
       s.lanes.forEach((l, i) => { const id = s.ids[i], L = LANES[id], hs = l.hist, n = hs.t.length; if (!n) return;
-        g.strokeStyle = L.color; g.lineWidth = 2; g.lineJoin = 'round'; g.setLineDash(L.dash ? [6, 3] : []);
-        g.beginPath(); for (let j = 0; j < n; j++) { const x = X(hs.t[j] / 60), y = Y(hs[c.key][j]); j ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.setLineDash([]);
+        const ho = handoffOf(l), path = (a, b) => { g.beginPath(); for (let j = a; j <= b; j++) { const x = X(hs.t[j] / 60), y = Y(hs[c.key][j]); j > a ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); };
+        let cut = n - 1; if (ho) { cut = hs.t.findIndex(t => t >= ho.t_s); if (cut < 0) cut = n - 1; }
+        g.strokeStyle = L.color; g.lineWidth = 2; g.lineJoin = 'round'; g.setLineDash(L.dash ? [6, 3] : []); path(0, cut); g.setLineDash([]);
+        if (ho) { path(cut, n - 1); marks.push({ x: X(hs.t[cut] / 60), y: Y(hs[c.key][cut]), color: L.color, text: L.label + ' to MPC, min ' + Math.round(ho.minute) }); }
         ends.push({ y: Y(hs[c.key][n - 1]), x: X(hs.t[n - 1] / 60), label: L.label, color: L.color }); });
       ends.sort((a, b) => a.y - b.y); for (let j = 1; j < ends.length; j++) if (ends[j].y - ends[j - 1].y < 12) ends[j].y = ends[j - 1].y + 12;
       g.textAlign = 'left'; g.textBaseline = 'middle';
       ends.forEach(e => { g.fillStyle = e.color; g.fillRect(e.x + 4, e.y - 1, 6, 2); g.fillStyle = INK; g.fillText(e.label, e.x + 12, e.y); });
+      // handoffs: a line down the chart and a diamond on the lane's line; named on the first chart
+      marks.forEach((m, j) => { g.strokeStyle = m.color; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(m.x) + 0.5, PAD.t); g.lineTo(Math.round(m.x) + 0.5, h - PAD.b); g.stroke();
+        g.fillStyle = m.color; g.strokeStyle = SURFACE; g.lineWidth = 2; g.beginPath(); g.moveTo(m.x, m.y - 6); g.lineTo(m.x + 6, m.y); g.lineTo(m.x, m.y + 6); g.lineTo(m.x - 6, m.y); g.closePath(); g.stroke(); g.fill();
+        if (k === 0) { const tw = g.measureText(m.text).width, left = m.x + 6 + tw > w - PAD.r; g.fillStyle = INK; g.textBaseline = 'bottom'; g.textAlign = left ? 'right' : 'left'; g.fillText(m.text, m.x + (left ? -5 : 5), h - PAD.b - 4 - 14 * j); g.textAlign = 'left'; } });
       // hover
       if (this.hoverOn === cv) {
         const m = Math.max(0, Math.min(end, (this.hoverX - PAD.l) / (w - PAD.l - PAD.r) * end));

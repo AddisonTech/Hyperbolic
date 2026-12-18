@@ -162,14 +162,16 @@ test('recorded stats carry their sample counts', () => {
 
 test('head to head: lanes share one clock and one fault timeline, and score as they do alone', async () => {
   const { Session, LANE_IDS, LANES, KIND_TEXT, makeController, statsRows } = await import('../../docs/hall/h2h/core.js');
-  assert.deepEqual(LANE_IDS, ['rule', 'pid', 'mpc', 'claude', 'hybrid']);
-  assert.equal(new Set(LANE_IDS.map(id => LANES[id].color)).size, 5);
+  assert.deepEqual(LANE_IDS, ['rule', 'pid', 'mpc', 'claude', 'hybrid', 'guard', 'selfyield']);
+  assert.equal(new Set(LANE_IDS.map(id => LANES[id].color)).size, 7);
   assert.equal(KIND_TEXT.recorded, 'recorded Claude decisions on this simulator');
   assert.equal(KIND_TEXT.live, 'live simulation');
+  assert.equal(KIND_TEXT[LANES.guard.kind], 'recorded Claude decisions with a live guard and live MPC after handoff');
+  assert.equal(KIND_TEXT[LANES.selfyield.kind], KIND_TEXT.recorded);
   for (const id of ['cascade', 'trip_during_spike']) {
     const sc = SCEN[id];
     const recs = { claude: read('data/claude_scenarios/' + id + '_seed1.json'), hybrid: read('data/hybrid_scenarios/' + id + '_seed1.json') };
-    const alone = Object.fromEntries(LANE_IDS.map(L => [L, laneScore(new Lane({ scenario: sc, seed: 1, controller: makeController(L, recs[L]) }).runSync())]));
+    const alone = Object.fromEntries(['rule', 'pid', 'mpc', 'claude', 'hybrid'].map(L => [L, laneScore(new Lane({ scenario: sc, seed: 1, controller: makeController(L, recs[L]) }).runSync())]));
     for (const ids of [['rule', 'claude'], ['pid', 'mpc', 'hybrid'], ['rule', 'mpc', 'claude', 'hybrid']]) {
       const s = new Session({ scenario: sc, seed: 1, laneIds: ids, recordings: recs });
       let k = 0;

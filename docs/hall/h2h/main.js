@@ -1,16 +1,16 @@
 // Head to head on the page: the controls, 2 to 4 lane halls on one canvas (one viewport each, one shared
 // camera), the synced clock, the scoreboard, warnings and recovery, trend charts, the decision inspector, the
-// export and the statistics table. All text goes in with textContent. Live lanes run in the browser; Claude and
-// Hybrid replay recordings.
+// export, the statistics table and the guard results. All text goes in with textContent. Live lanes run in the
+// browser; Claude, Hybrid and Self yield replay recordings; Guard replays Claude's with the guard live.
 
 import * as P from '../sim/params.js';
-import { Session, LANES, LANE_IDS, KIND_TEXT, statsRows } from './core.js';
+import { Session, LANES, LANE_IDS, KIND_TEXT, REC_DIR, statsRows, mergeStats, seedsFor } from './core.js';
 import { buildLaneHall, QUALITY } from './hall3d.js';
 import { TrendCharts } from './charts.js';
 import { decisionAt } from './inspect.js';
 import { buildExport } from './export.js';
 import { fitFov } from './camfit.js';
-import { clockText, warnBadge, footText, BOARD_HEAD, boardCells, bestText, WARN_HEAD, warnRow, STATS_HEAD, statsCells, recErrText, popContent, whyHeadText, whyNodes } from './text.js';
+import { handText, resultNodes, clockText, warnBadge, footText, BOARD_HEAD, boardCells, bestText, WARN_HEAD, warnRow, STATS_HEAD, statsCells, recErrText, popContent, whyHeadText, whyNodes } from './text.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -28,33 +28,28 @@ window.hallH2H = H; // read by the local browser checks
 const fetchJson = url => fetch(url, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(url + ': HTTP ' + r.status); return r.json(); });
 
 async function loadData() {
-  const index = await fetchJson('faults/index.json');
-  const scenarios = await Promise.all(index.scenarios.map(id => fetchJson('faults/' + id + '.json')));
-  const [live, recorded, recovery] = await Promise.all([fetchJson('data/stats/live.json'), fetchJson('data/stats/recorded.json'), fetchJson('data/stats/recovery.json')]);
-  H.data = { scenarios, live, recorded, recovery };
+  const [index, held, live, recorded, recovery, heldStats, guard] = await Promise.all(['faults/index.json', 'faults_heldout/index.json', 'data/stats/live.json', 'data/stats/recorded.json',
+    'data/stats/recovery.json', 'data/stats/heldout.json', 'data/guard/summary.json'].map(fetchJson));
+  const scenarios = await Promise.all([...index.scenarios.map(id => fetchJson('faults/' + id + '.json')), ...held.scenarios.map(id => fetchJson('faults_heldout/' + id + '.json'))]);
+  H.data = { scenarios, heldOut: held.scenarios, recovery, guard, ...mergeStats(live, recorded, heldStats, guard) };
   H.scen = scenarios[0];
   try { const v = await fetchJson('version.json'); if (v && typeof v.commit === 'string') H.commit = v.commit; } catch (e) { /* stays 'unknown' */ }
 }
 
-function seedsFor(scenId, picks) {
-  const rec = picks.filter(id => LANES[id].kind === 'recorded');
-  if (!rec.length) return Array.from({ length: 30 }, (_, i) => i + 1);
-  let s = null;
-  for (const id of rec) { const v = H.data.recorded.scenarios[scenId] && H.data.recorded.scenarios[scenId][id]; const seeds = v ? v.seeds : [];
-    s = s === null ? seeds.slice() : s.filter(x => seeds.includes(x)); }
-  return s;
-}
+const hasRuns = id => seedsFor(H.data.recorded, H.scen.id, [id]).length > 0;
 
 // ---- controls ----
 function buildControls() {
   const sel = $('hhScen'); sel.textContent = '';
-  H.data.scenarios.forEach(s => { const o = el('option', null, s.name || s.id); o.value = s.id; sel.append(o); });
-  sel.addEventListener('change', () => { H.scen = H.data.scenarios.find(s => s.id === sel.value); refreshSeeds(); rebuild(); });
+  const groups = [['The eight scenarios', s => !H.data.heldOut.includes(s.id)], ['Held out: not used to tune the guard', s => H.data.heldOut.includes(s.id)]];
+  groups.forEach(([label, inGroup]) => { const g = el('optgroup'); g.label = label;
+    H.data.scenarios.filter(inGroup).forEach(s => { const o = el('option', null, s.name || s.id); o.value = s.id; g.append(o); }); sel.append(g); });
+  sel.addEventListener('change', () => { H.scen = H.data.scenarios.find(s => s.id === sel.value); dropMissing(); syncPickButtons(); refreshSeeds(); rebuild(); });
   $('hhSeed').addEventListener('change', e => { H.seed = +e.target.value; rebuild(); });
   const lb = $('hhLanes'); lb.textContent = '';
   LANE_IDS.forEach(id => { const b = el('button', 'lanebtn'); b.type = 'button'; b.dataset.lane = id;
     const sw = el('i', 'sw' + (LANES[id].dash ? ' dash' : '')); sw.style.background = LANES[id].color;
-    b.append(sw, el('span', null, LANES[id].label), el('small', null, LANES[id].kind === 'live' ? 'live' : 'recorded'));
+    b.append(sw, el('span', null, LANES[id].label), el('small', null, LANES[id].kind === 'guard' ? 'recorded, live guard' : LANES[id].kind));
     b.addEventListener('click', () => togglePick(id)); lb.append(b); });
   $('hhPlay').addEventListener('click', () => { if (!H.session) return; if (H.session.done) { restart(); setPlaying(true); } else setPlaying(!H.playing); });
   $('hhRestart').addEventListener('click', () => { restart(); setPlaying(true); });
@@ -76,18 +71,29 @@ function togglePick(id) {
   const on = H.picks.includes(id);
   if (on && H.picks.length <= 2) return say('Head to head needs at least 2 lanes.');
   if (!on && H.picks.length >= 4) return say('Up to 4 lanes at once: turn one off first.');
+  if (!on && !hasRuns(id)) return say(LANES[id].label + ' has no recording on this scenario.');
   H.picks = on ? H.picks.filter(x => x !== id) : LANE_IDS.filter(x => x === id || H.picks.includes(x));
   syncPickButtons(); refreshSeeds(); rebuild();
 }
-function syncPickButtons() { document.querySelectorAll('#hhLanes button').forEach(b => b.setAttribute('aria-pressed', H.picks.includes(b.dataset.lane))); }
+// A scenario without recordings for a picked lane: that lane goes off, and MPC or rule based fills in below 2.
+function dropMissing() {
+  const gone = H.picks.filter(id => !hasRuns(id));
+  H.note = gone.length ? gone.map(id => LANES[id].label).join(' and ') + ': no recording on this scenario, so turned off.' : '';
+  if (!gone.length) return;
+  const keep = H.picks.filter(id => !gone.includes(id));
+  for (const id of ['mpc', 'rule']) if (keep.length < 2 && !keep.includes(id)) keep.push(id);
+  H.picks = LANE_IDS.filter(id => keep.includes(id));
+}
+function syncPickButtons() { document.querySelectorAll('#hhLanes button').forEach(b => { b.setAttribute('aria-pressed', H.picks.includes(b.dataset.lane)); b.classList.toggle('none', !hasRuns(b.dataset.lane)); }); }
 function say(t) { $('hhStatus').textContent = t; }
 
 function refreshSeeds() {
-  const seeds = seedsFor(H.scen.id, H.picks), s = $('hhSeed'); s.textContent = '';
-  if (!seeds.length) { say('No recording has every recorded lane picked on this scenario.'); return; }
+  const seeds = seedsFor(H.data.recorded, H.scen.id, H.picks), s = $('hhSeed'); s.textContent = '';
+  $('hhDesc').textContent = H.scen.description || '';
+  H.noSeed = !seeds.length;
+  if (!seeds.length) return;
   if (!seeds.includes(H.seed)) H.seed = seeds[0];
   seeds.forEach(v => { const o = el('option', null, 'Run ' + v); o.value = v; if (v === H.seed) o.selected = true; s.append(o); });
-  $('hhDesc').textContent = H.scen.description || '';
 }
 
 function setPlaying(p) { H.playing = p; $('hhPlay').textContent = p ? 'Pause' : H.session && H.session.done ? 'Replay' : 'Play'; $('hhPlay').setAttribute('aria-pressed', p); }
@@ -95,17 +101,18 @@ function setPlaying(p) { H.playing = p; $('hhPlay').textContent = p ? 'Pause' : 
 // ---- sessions ----
 async function rebuild() {
   const token = {}; H.building = token;
+  if (H.noSeed) { setPlaying(false); say('No run was recorded for all of the lanes picked on this scenario. Turn one off.'); return; }
   say('Loading...');
   try {
     const recs = {};
-    for (const id of H.picks) if (LANES[id].kind === 'recorded') {
-      const dir = id === 'claude' ? 'data/claude_scenarios/' : 'data/hybrid_scenarios/', key = id + ':' + H.scen.id + ':' + H.seed;
-      recs[id] = H.recs[key] || (H.recs[key] = await fetchJson(dir + H.scen.id + '_seed' + H.seed + '.json'));
+    for (const id of new Set(H.picks.map(p => LANES[p].rec).filter(Boolean))) {
+      const key = id + ':' + H.scen.id + ':' + H.seed;
+      recs[id] = H.recs[key] || (H.recs[key] = await fetchJson(REC_DIR[id] + H.scen.id + '_seed' + H.seed + '.json'));
     }
     if (H.building !== token) return;
     H.recsNow = recs;
     H.session = new Session({ scenario: H.scen, seed: H.seed, laneIds: H.picks, recordings: recs });
-    say('');
+    say(H.note || ''); H.note = '';
   } catch (e) { H.errors.push(String(e)); say('Could not start: ' + (e.message || e)); return; }
   buildCells(); H.charts.setSession(H.session); renderStats(); H.boardRows = null; H.whyKey = ''; renderUi(true);
   $('hhTime').max = String(H.scen.duration_min); $('hhTime').value = '0';
@@ -165,11 +172,12 @@ function buildCells() {
     const L = LANES[id], c = el('div', 'cell'); c.style.setProperty('--lane', L.color);
     const head = el('div', 'cellhead'); const sw = el('i', 'sw' + (L.dash ? ' dash' : '')); sw.style.background = L.color;
     head.append(sw, el('b', null, L.label), el('span', 'kind', KIND_TEXT[L.kind]));
-    const warn = el('div', 'cellwarn'); warn.setAttribute('role', 'status');
+    const notes = el('div', 'cellnotes'), warn = el('div', 'cellwarn'), hand = el('div', 'cellhand'); warn.setAttribute('role', 'status'); hand.setAttribute('role', 'status');
+    notes.append(head, warn, hand);
     const foot = el('div', 'cellfoot');
     const pop = el('div', 'pop'); pop.hidden = true; pop.addEventListener('pointerdown', e => e.stopPropagation()); pop.addEventListener('wheel', e => e.stopPropagation());
-    c.append(head, warn, foot, pop); box.append(c);
-    return { el: c, warn, foot, pop };
+    c.append(notes, foot, pop); box.append(c);
+    return { el: c, warn, hand, foot, pop };
   });
   H.selected = H.session.ids.map(() => null);
   const first = H.gl === null;
@@ -241,6 +249,7 @@ function renderUi(full) {
   s.lanes.forEach((l, k) => {
     const id = s.ids[k], c = H.cells[k];
     if (c) {
+      const ho = handText(l); if (c.hand.textContent !== ho) c.hand.textContent = ho;
       const b = warnBadge(l); c.warn.textContent = b.text; c.warn.className = b.cls;
       c.el.classList.toggle('alarm', l.sim.alarms.length > 0);
       c.foot.textContent = footText(l, t);
@@ -274,6 +283,8 @@ function renderStats() {
   $('statsScen').textContent = H.scen.name || H.scen.id;
 }
 
+function renderResults() { const box = $('guardResults'); box.textContent = ''; resultNodes(H.data.guard, H.data.scenarios).forEach(n => box.append(mount(n))); }
+
 // ---- decision inspector ----
 function setWhy(on, scroll) {
   H.why = on; $('why').hidden = !on; $('hhWhy').setAttribute('aria-pressed', on); $('hhWhy').textContent = on ? 'Hide why' : 'Why: each lane\'s decision now';
@@ -305,6 +316,7 @@ function renderWhy() {
 // A text.js node into the page; a details box the reader opened stays open.
 function mount(n) {
   const e = el(n.tag, n.cls, n.text);
+  if (n.attrs && n.attrs.lane) e.style.background = LANES[n.attrs.lane].color;
   if (n.kids) n.kids.forEach(k => e.append(mount(k)));
   if (n.attrs && n.attrs.k) { e.dataset.k = n.attrs.k; e.open = H.whyOpen.has(n.attrs.k); }
   return e;
@@ -370,7 +382,7 @@ async function show(on) {
     try { H.loading = H.loading || loadData(); await H.loading; }
     catch (e) { H.errors.push(String(e)); say('Could not load the scenarios (' + (e.message || e) + ').'); return; }
     H.charts = new TrendCharts($('charts'), $('chartTip'));
-    buildControls(); await rebuild();
+    buildControls(); renderResults(); await rebuild();
   } else if (H.session && !H.session.done) setPlaying(true);
   if (!H.raf) { H.last = 0; H.raf = requestAnimationFrame(frame); }
 }

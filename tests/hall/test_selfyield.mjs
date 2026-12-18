@@ -60,3 +60,19 @@ test('every self yield recording replays to its recorded result, yield included'
   assert.ok(all.length >= 11);
   for (const { file, rec } of all) assert.deepEqual(replay(rec).problems, [], file);
 });
+
+test('the yield and its reason show on the lane and in the Why panel', async () => {
+  const { Session } = await import('../../docs/hall/h2h/core.js');
+  const { explain } = await import('../../docs/hall/h2h/inspect.js');
+  const { whyNodes, nodeTexts, handText, handoffCell } = await import('../../docs/hall/h2h/text.js');
+  // a made up recording, so this does not depend on what was recorded
+  const sc = scen('cascade'), calls = Array.from({ length: 90 }, (_, i) => ({ t: i * 120, reply_text: i < 20 ? reply('set', 17, 90) : reply('yield', null, null, 'MPC should take it') }));
+  const s = new Session({ scenario: sc, seed: 1, laneIds: ['mpc', 'selfyield'], recordings: { selfyield: { scenario: 'cascade', seed: 1, calls } } });
+  s.advanceTo(s.end);
+  const l = s.lanes[1], words = i => whyNodes(l, 'selfyield', i).flatMap(n => nodeTexts(n)).map(x => x.text).join('\n');
+  assert.equal(handText(l), 'Claude yielded to MPC at minute 40');
+  assert.match(handoffCell(l), /MPC should take it/);
+  assert.equal(explain(l, 'selfyield', 19).control, 'claude'); assert.ok(!/yielded at minute/.test(words(19)));
+  for (const i of [20, 25]) { assert.equal(explain(l, 'selfyield', i).control, 'mpc'); assert.match(words(i), /yielded at minute 40/); assert.match(words(i), /MPC should take it/); assert.match(words(i), /MPC, 15 minute horizon/); }
+  assert.ok(explain(l, 'selfyield', 20).claude && !explain(l, 'selfyield', 21).claude);
+});

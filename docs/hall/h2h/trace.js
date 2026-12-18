@@ -26,6 +26,13 @@ export function attachTrace(lane) {
     return out && typeof out.then === 'function' ? out.then(done) : done(out);
   };
 
+  // the guard's two projections, once a minute while Claude has the hall
+  if (ctrl.rule) {
+    const watch = ctrl.watch;
+    tr.checks = [];
+    ctrl.watch = function (l) { const was = ctrl.rule.last; watch.call(ctrl, l); if (ctrl.rule.last !== was) tr.checks.push(ctrl.rule.last); };
+  }
+
   const stepOnce = lane.stepOnce;
   lane.stepOnce = function () {
     stepOnce.call(lane);

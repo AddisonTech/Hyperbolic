@@ -127,10 +127,12 @@ body.h2h .not-h2h,body:not(.h2h) .only-h2h{display:none!important}
 .lanes[data-n="4"] .cells{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
 .cell{position:relative;border:1px solid var(--lane);border-radius:12px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.4)}
 .cell.alarm{box-shadow:inset 0 0 40px rgba(255,60,40,.35)}
-.cellhead{position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 10px;border-radius:999px;background:rgba(6,10,12,.8);font-size:13px;max-width:calc(100% - 16px)}
+.cellnotes{position:absolute;left:8px;top:8px;right:8px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.cellhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 10px;border-radius:999px;background:rgba(6,10,12,.8);font-size:13px}
 .cellhead b{font-weight:600}.cellhead .kind{color:var(--dim);font-size:11.5px}
-.cellwarn{position:absolute;left:8px;top:44px;font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:8px;max-width:calc(100% - 16px)}
-.cellwarn:empty{display:none}
+.cellwarn,.cellhand{font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:8px}
+.cellwarn:empty,.cellhand:empty{display:none}
+.cellhand{background:rgba(6,10,12,.8);border:1px solid var(--lane)}.cellhand::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;transform:rotate(45deg);background:var(--lane)}
 .cellwarn.on{background:rgba(255,179,71,.18);border:1px solid var(--warn);color:#ffd8a3}
 .cellwarn.over{background:rgba(255,90,54,.2);border:1px solid var(--hot);color:#ffc2b3}
 .cellfoot{position:absolute;left:8px;right:8px;bottom:8px;font-size:12px;color:#cfdcde;background:rgba(6,10,12,.72);padding:3px 10px;border-radius:8px}
@@ -168,7 +170,7 @@ body.h2h .not-h2h,body:not(.h2h) .only-h2h{display:none!important}
 .lanebtn{display:flex;align-items:center;gap:8px;text-align:left;min-height:42px}
 .lanebtn small{margin-left:auto;color:var(--dim);font-size:11px}
 .lanebtn[aria-pressed=true]{background:rgba(92,207,230,.14);border-color:var(--cold)}
-.lanebtn[aria-pressed=false] .sw{opacity:.35}
+.lanebtn[aria-pressed=false] .sw{opacity:.35}.lanebtn.none{opacity:.5}
 select{font:inherit;color:var(--ink);background:#0d161a;border:1px solid var(--line);border-radius:10px;min-height:42px;padding:6px 10px;width:100%}
 select:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
 .hhrow{display:grid;grid-template-columns:2fr 1fr;gap:6px}
@@ -199,7 +201,7 @@ select:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
 .hhexp{display:grid;grid-template-columns:1fr;gap:6px}
 @media(max-width:760px){
 .h2hwrap{position:static;padding:12px}.lanes,.lanes[data-n="4"]{height:calc(var(--n,2) * 270px);min-height:0;touch-action:pan-y}
-.cellwarn{top:40px;font-size:12px}.cellfoot{font-size:11.5px}
+.cellwarn,.cellhand{font-size:12px}.cellfoot{font-size:11.5px}
 #board thead{display:none}#board tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);padding:4px 0}
 #board td{border:0;padding:3px 6px;white-space:normal}#board td:first-child{grid-column:1/-1;white-space:normal}
 #board td[data-label]::before{content:attr(data-label);display:block;color:var(--dim);font-size:11px}
@@ -221,6 +223,7 @@ body.h2h .stage{height:auto}
 .title p{display:none}.views{right:auto;left:12px;top:54px;bottom:auto;justify-content:flex-start}.views button{min-height:36px;padding:4px 10px}.bar,.ticks{width:180px}.banner{top:auto;bottom:70px}
 }
 @media(prefers-reduced-motion:reduce){.view.alarm::after{animation:none}}
+h3{font-size:15px;margin:18px 0 4px}.h2hwrap p a{color:var(--cold)}.results .tbl td:first-child{white-space:normal;min-width:130px}
 </style>
 </head>
 <body>
@@ -267,15 +270,19 @@ body.h2h .stage{height:auto}
     <p id="boardBest"></p>
     <p class="limit">Placed by fewest minutes above 27.0 C, then the lower peak inlet (more than 0.1 C apart), then less energy (more than 0.1 percent apart), then the faster recovery, a rule set before any run. Click a row to jump to that lane's peak inlet and see why it did what it did there. Energy is IT, chiller plant and cooling unit fans over the whole scenario. Time to recover counts from the end of the last fault until the hottest inlet is back within 0.5 C of its level before the fault, and at or under 27.0 C, for 5 minutes. Places are final when the scenario ends.</p>
     <h2>Trends, one line per lane</h2>
-    <div class="legendrow" id="chartKey"><span>Solid line: live simulation</span><span>Dashed line: recorded Claude decisions on this simulator</span><span>Shaded: a fault is active</span></div>
+    <div class="legendrow" id="chartKey"><span>Solid line: live simulation</span><span>Dashed line: recorded Claude decisions on this simulator</span><span>Diamond: the hall handed to MPC, which runs live from there</span><span>Shaded: a fault is active</span></div>
     <div class="charts" id="charts"></div>
     <div class="tip" id="chartTip" hidden></div>
     <h2>Early warnings and recovery, per lane</h2>
     <div class="scroll"><table class="tbl" id="warnT"></table></div>
-    <p class="limit">A warning fires when the lane's monitor projects the hottest inlet will reach 27.0 C within 10 minutes, from the trend or from the airflow. The recovery estimate uses only what a controller in that lane could know at that minute: its readings, equipment states and the countdowns the equipment reports, such as a standby chiller starting; never the fault schedule. It gives no number while the plant is short of the load, equipment is down or the hall is settling above its target, and says what it is waiting for. Each estimate shows its spread, and low confidence where the fit has little to go on. Actual is when the hall settled within 0.5 C of its level before the disturbance and held 5 minutes. Its measured error is the last line of the statistics table.</p>
+    <p class="limit">A warning fires when the lane's monitor projects the hottest inlet will reach 27.0 C within 10 minutes, from the trend or from the airflow. The recovery estimate uses only what a controller in that lane could know at that minute: its readings, equipment states and the countdowns the equipment reports, such as a standby chiller starting; never the fault schedule. It gives no number while the plant is short of the load, equipment is down or the hall is settling above its target, and says what it is waiting for. Each estimate shows its spread, and low confidence where the fit has little to go on. Actual is when the hall settled within 0.5 C of its level before the disturbance and held 5 minutes. Its measured error on the eight scenarios is the last line of the statistics table.</p>
     <h2>Statistics for <span id="statsScen">this scenario</span>, every run</h2>
     <div class="scroll"><table class="tbl" id="statsT"></table></div>
-    <p class="limit">Mean plus or minus standard deviation, the worst run, and n, the number of runs behind each figure. Rule based, PID and MPC: 30 seeds each, live simulation. Claude and Hybrid: the runs recorded within the API budget, so n is smaller and differs by scenario; a recorded run that never settled after a fault has no recovery time, so that column has its own n. One simplified hall model, not a real site.</p>
+    <p class="limit">Mean plus or minus standard deviation, the worst run, and n, the number of runs behind each figure. Rule based, PID and MPC: 30 seeds each, live simulation. Claude, Hybrid, Guard and Self yield: the runs recorded within the API budget, so n is smaller and differs by scenario; Hybrid was not recorded on the held out scenarios; a recorded run that never settled after a fault has no recovery time, so that column has its own n. One simplified hall model, not a real site.</p>
+    <h2>Can a supervisor catch Claude losing in time?</h2>
+    <p>Guard replays Claude's recorded decisions and, once a minute, checks two projections: the time to the limit, and MPC run forward from the same state. When Claude is projected to reach 27.0 C within 10 minutes and MPC is not, MPC takes the hall for the rest of the run. Self yield is Claude given the choice, at each decision, to hand the hall to MPC itself. The metrics, the rule and the split into tuning and held out scenarios were <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/hall/GUARD_PREREG.md">written down before any run</a>.</p>
+    <div class="results" id="guardResults"></div>
+    <p class="limit">Minutes over are means per run. Guard and Claude alone share the same recorded decisions up to the handoff, so that comparison is run for run. Self yield is a fresh recording with its own decisions, so part of any difference from Claude alone is run to run variation. Held out scenarios have one Claude run each. After a yield the guard rule stops watching, so what it would have done later is not known. The hall is a simulation, not a real site.</p>
   </section>
   <aside class="panel" aria-label="Controls">
     <details class="sec" open><summary>Cooling control</summary>
@@ -287,8 +294,8 @@ body.h2h .stage{height:auto}
       <button id="mH2H" class="full" aria-pressed="false">Head to head</button>
     </div>
     <div class="only-h2h">
-    <p class="honest">Head to head runs each controller on the same simplified, simulated data hall, with the same scripted fault at the same minute. Rule based, PID and MPC: live simulation, running in your browser. Claude and Hybrid: recorded Claude decisions on this simulator, replayed through the same safety envelope; Claude did not see the fault schedule. The hall is an illustrative model, not a real site.</p>
-    <p class="limit">Recorded Claude and Hybrid runs exist only for the seeds recorded within the API budget, so their sample counts are small and shown with every figure. <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">Honest limits</a>.</p>
+    <p class="honest">Head to head runs each controller on the same simplified, simulated data hall, with the same scripted fault at the same minute. Rule based, PID and MPC: live simulation, running in your browser. Claude, Hybrid and Self yield: recorded Claude decisions on this simulator, replayed through the same safety envelope; Claude did not see the fault schedule. Guard: recorded Claude decisions with a live guard and live MPC after handoff. The hall is an illustrative model, not a real site.</p>
+    <p class="limit">Recorded Claude, Hybrid and Self yield runs exist only for the seeds recorded within the API budget, so their sample counts are small and shown with every figure. <a href="https://github.com/AddisonTech/Hyperbolic/blob/main/docs/LIMITS.md">Honest limits</a>.</p>
     </div>
     <div id="honestCL" class="not-h2h">
     <p class="honest">Replay shows real decisions and savings from a recorded Hyperbolic run: Claude making the hourly calls on batteries, hot water tanks and cooling for three buildings in the CityLearn simulator. The hall, rack temperatures and chillers are an illustrative scene; no run value drives them.</p>
@@ -307,7 +314,7 @@ body.h2h .stage{height:auto}
       <p class="desc" id="hhDesc"></p>
       <p class="limit" style="margin-top:10px">Lanes, 2 to 4</p>
       <div class="lanebtns" id="hhLanes" role="group" aria-label="Lanes to compare"></div>
-      <p class="limit" style="margin-top:10px"><label for="hhSeed">Run (seed): the same weather noise and load jitter in every lane; the list holds the runs recorded for the Claude and Hybrid lanes picked</label></p>
+      <p class="limit" style="margin-top:10px"><label for="hhSeed">Run (seed): the same weather noise and load jitter in every lane; the list holds the runs recorded for every recorded lane picked</label></p>
       <select id="hhSeed"></select>
       <p class="status" id="hhStatus" role="status"></p>
     </details>
