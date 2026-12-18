@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/AddisonTech/Hyperbolic/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AddisonTech/Hyperbolic/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.18.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.19.0-informational.svg)](CHANGELOG.md)
 [![Live viewer](https://img.shields.io/badge/viewer-live-8b7ff0.svg)](https://addisontech.github.io/Hyperbolic/)
 
 Claude makes the hourly supervisory calls on cooling, batteries and hot water for a simulated district in [CityLearn](https://github.com/citylearn-project/CityLearn), and a deterministic safety envelope checks every move before it reaches the building. Every result is scored by CityLearn's own KPI evaluation.
@@ -70,10 +70,33 @@ The Head to head mode on [Data Hall Live](https://addisontech.github.io/Hyperbol
 
 - **Simulator.** A deterministic JavaScript hall in [docs/hall/sim](docs/hall/sim) (4 rows of 12 racks, 4 CRAHs, 2 duty chillers and a standby, an airflow zone grid), calibrated to the recorded SustainDC month and shared by the page and the Node tools.
 - **Controllers.** Rule based, PID and MPC run live in the browser. Claude (claude-opus-5-5 setting supply air and fan speed every 2 minutes) and Hybrid (a PID loop every minute with Claude as supervisor every 10 minutes and on alarms) are recorded: every reply was saved, and the page replays the replies through the same prompt code, safety envelope and simulator, which reproduce each recorded result exactly. Claude never saw the fault schedule.
-- **Faults.** Eight scenarios in [docs/hall/faults](docs/hall/faults): chiller trip, CRAH failure, rack load spike, utility loss, sensor drift, a cascade, a containment breach and a trip during a spike.
-- **Inspector and recovery estimate.** A Why panel shows each lane's decision at the current minute (the rule that fired, PID terms, the MPC prediction and costs, or Claude's reply exactly as recorded), and a run exports as JSON or CSV. The page's recovery estimate uses only what the lane could know at that minute; over every lane and seed its mean absolute error is 0.12 min (n 757) against 42.61 min (n 827) for the monitor estimate kept in the scores, though most of its estimates come once the hall is near its target (30 were made while it was still above).
+- **Faults.** Eight scenarios in [docs/hall/faults](docs/hall/faults): chiller trip, CRAH failure, rack load spike, utility loss, sensor drift, a cascade, a containment breach and a trip during a spike. Three more, held out from tuning the guard below, are in [docs/hall/faults_heldout](docs/hall/faults_heldout): condenser fouling, two CRAH failures 10 minutes apart and a stuck chilled water valve.
+- **Inspector and recovery estimate.** A Why panel shows each lane's decision at the current minute (the rule that fired, PID terms, the MPC prediction and costs, or Claude's reply exactly as recorded), and a run exports as JSON or CSV. The page's recovery estimate uses only what the lane could know at that minute; over these five lanes and every seed of the eight scenarios its mean absolute error is 0.12 min (n 757) against 42.61 min (n 827) for the monitor estimate kept in the scores, though most of its estimates come once the hall is near its target (30 were made while it was still above).
 - **Recording cost.** $79.87 of an $80 cap in API spend: 12,649 calls plus 1 test call, no retries, no invalid replies, for 116 Claude and 113 Hybrid runs ([spend.json](docs/hall/data/spend.json)).
 - **Results.** MPC had the lowest mean peak inlet in seven of eight scenarios (rule based was lower on the rack load spike). Hybrid had a lower mean peak than Claude alone in seven of eight (not the utility loss), but both went above 27.0 C where MPC did not, for example a mean 14.1 (Claude) and 12.1 (Hybrid) minutes against 0 in the trip during a spike.
+
+### Can a supervisor catch Claude losing in time?
+Mostly not. Two versions, with the metrics, the rule and the split into tuning and held out scenarios [committed before any run](docs/hall/GUARD_PREREG.md):
+- **Guard.** Claude's recorded decisions drive the hall. Once a minute a guard reads the projected time to the limit and runs MPC forward from the same state; when Claude is projected over 27.0 C within 10 minutes and MPC is not, live MPC takes over for the rest of the run. It removed 46.5% of Claude's minutes over the limit on the eight tuning scenarios and 30.0% on the three held out ones. The bar was half, so **it failed on both**. It made no run worse on minutes, but it took over too late in fast faults (34 of 62 handoffs), missed 27 runs, and took over 11 runs that were never over. It lost to plain MPC wherever Claude went over: by the time Claude looked in trouble, MPC from the same state often could not hold the hall either.
+- **Self yield.** Claude could hand the hall to MPC at any decision. **It never did**, in 29 runs and 2,610 decisions, including runs where it was over the limit and MPC alone was not.
+
+| Scenario | Claude runs | Claude, min over | MPC, min over | Guard, min over | Removed | Handoffs | False | Missed | Too late | Self yields | Self yield, min over |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| chiller_trip | 16 | 0.00 | 0.00 | 0.00 | never over | 1 | 1 | 0 | 0 | 0 of 3 | 0.00 |
+| crah_failure | 15 | 2.96 | 0.00 | 2.96 | 0.0% | 0 | 0 | 15 | 0 | 0 of 3 | 3.19 |
+| rack_load_spike | 15 | 1.80 | 0.00 | 1.80 | 0.0% | 15 | 0 | 0 | 15 | 0 of 3 | 1.84 |
+| utility_loss | 14 | 2.01 | 1.42 | 2.01 | 0.0% | 14 | 0 | 0 | 14 | 0 of 3 | 2.11 |
+| sensor_drift | 14 | 0.00 | 0.00 | 0.00 | never over | 2 | 2 | 0 | 0 | 0 of 2 | 0.00 |
+| cascade | 14 | 0.74 | 0.00 | 0.34 | 53.6% | 14 | 8 | 0 | 2 | 0 of 2 | 0.00 |
+| containment_breach | 14 | 2.46 | 0.00 | 2.46 | 0.0% | 2 | 0 | 12 | 2 | 0 of 2 | 2.50 |
+| trip_during_spike | 14 | 14.06 | 0.00 | 3.11 | 77.8% | 14 | 0 | 0 | 1 | 0 of 2 | 15.63 |
+| **All eight** | 116 | 2.94 | 0.17 | 1.57 | **46.5%** | 62 | 11 | 27 | 34 | 0 of 20 | 2.88 |
+| condenser_fouling (held out) | 1 | 18.33 | 0.00 | 18.33 | 0.0% | 0 | 0 | 1 | 0 | 0 of 3 | 23.97 |
+| double_crah_failure (held out) | 1 | 10.58 | 0.00 | 1.92 | 81.8% | 1 | 0 | 0 | 1 | 0 of 3 | 17.03 |
+| stuck_valve (held out) | 1 | 0.00 | 0.00 | 0.00 | never over | 1 | 1 | 0 | 0 | 0 of 3 | 0.00 |
+| **All three held out** | 3 | 9.64 | 0.00 | 6.75 | **30.0%** | 2 | 1 | 1 | 1 | 0 of 9 | 13.67 |
+
+Mean minutes above 27.0 C per run; too late means at or after the moment Claude alone crossed. The held out rows rest on one Claude run and 3 self yield runs each. Recording cost $17.73 of an $18 cap ([spend_guard.json](docs/hall/data/spend_guard.json)). Peak inlets, energy and lead times: [docs/LIMITS.md](docs/LIMITS.md#guard-and-self-yield-on-the-head-to-head-hall-0190).
 
 ## How it works
 
@@ -153,7 +176,7 @@ python -m hyperbolic run && python -m hyperbolic compare
 - **The experiments ran on one tuning month, with single runs.** 0.13.0 to 0.17.0 ran on tuning July, a month the strategy was tuned on, which favors it, and run-to-run spread was not measured.
 - **Hourly supervision only.** One decision per hour, three devices per building.
 - **The data hall is one month, one run, on a simulator, with scripted faults.** SustainDC's servers respond to inlet temperature far more than typical hardware, and its plant, standby and thermal mass are this testbed's assumptions.
-- **Head to head is a simplified hall with small recorded samples.** Rule based, PID and MPC have 30 seeds per scenario; Claude has 14 to 16 recorded runs and Hybrid 13 to 18, uneven across scenarios because the budget ran out mid-round. The zone model is a coarse stand-in for real airflow, and every lane runs the same simulator, not a real site.
+- **Head to head is a simplified hall with small recorded samples.** Rule based, PID and MPC have 30 seeds per scenario; Claude has 14 to 16 recorded runs and Hybrid 13 to 18, uneven across scenarios because the budget ran out mid-round. The zone model is a coarse stand-in for real airflow, and every lane runs the same simulator, not a real site. The guard looks ahead in an exact copy of that simulator, which no real guard would have, and still failed its bar.
 
 Every limit, with what each experiment does and does not show: [docs/LIMITS.md](docs/LIMITS.md).
 
