@@ -7,26 +7,38 @@
 // does): Claude once per scenario, then the hybrid once per scenario, then further seeds of both, scenario by
 // scenario, until the limit. A run the limit stops part way is not saved. Spend is kept in data/spend.json.
 //
+// With --plan guard (docs/hall/GUARD_PREREG.md) it has its own ledger, data/spend_guard.json, and a hard stop of
+// $18 that --limit can lower but not raise: Claude once on each held out scenario, then self yield (Claude may
+// hand the hall to MPC) once on each held out scenario, once on each of the eight, then on new seeds over all
+// eleven, held out first in each round, until a round does not fit. Self yield goes to data/selfyield_scenarios/.
+//
 // The API key is read from ANTHROPIC_API_KEY in this process's environment and is never printed or written.
-// Run: node docs/hall/tools/record_claude.mjs [--test] [--limit 80] [--concurrency 8]
+// Run: node docs/hall/tools/record_claude.mjs [--plan guard] [--test] [--limit 80] [--concurrency 8]
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from 'node:fs';
-import { Lane } from '../sim/lane.js';
+import { HallLane } from '../sim/hall_lane.js';
 import { laneScore } from '../sim/score.js';
 import { claudeDirect, claudeHybrid } from '../controllers/claude.js';
+import { selfYield } from '../controllers/selfyield.js';
+import { SELFYIELD_PROMPT_VERSION } from '../controllers/selfyield_prompt.js';
 import { MODEL, EFFORT, MAX_TOKENS, CLAUDE_PROMPT_VERSION, directSchema, stableJson } from '../controllers/claude_prompt.js';
 
 const PRICE = { input: 4.00, cache_write: 5.00, cache_read: 0.20, output: 20.00 }; // USD per million tokens, claude-opus-5-5
 const API = 'https://api.anthropic.com/v1/messages';
 const API_VERSION = '2026-10-21';
 const arg = (name, dflt) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : dflt; };
-const LIMIT = +arg('--limit', 80);
+const GUARD_PLAN = arg('--plan', '') === 'guard';
+const LIMIT = GUARD_PLAN ? Math.min(18, +arg('--limit', 18)) : +arg('--limit', 80);
+if (!(LIMIT > 0)) throw new Error('--limit must be a number above 0');
 const CONC = +arg('--concurrency', 8);
 const HERE = new URL('../', import.meta.url);
 const read = p => JSON.parse(readFileSync(new URL(p, HERE), 'utf8'));
-const IDS = read('faults/index.json').scenarios;
-const DIR = { direct: 'data/claude_scenarios/', hybrid: 'data/hybrid_scenarios/' };
-const LEDGER = new URL('data/spend.json', HERE);
+const IDS = read('faults/index.json').scenarios, HELD_OUT = read('faults_heldout/index.json').scenarios;
+const DIR = { direct: 'data/claude_scenarios/', hybrid: 'data/hybrid_scenarios/', selfyield: 'data/selfyield_scenarios/' };
+const LANE = { direct: 'claude', hybrid: 'hybrid', selfyield: 'selfyield' };
+const CONTROLLER = { direct: claudeDirect, hybrid: claudeHybrid, selfyield: selfYield };
+const LEDGER = new URL(GUARD_PLAN ? 'data/spend_guard.json' : 'data/spend.json', HERE);
+const SAVE_EVERY = GUARD_PLAN ? 5 : 40; // calls between ledger saves
 
 export const sha256 = s => createHash('sha256').update(s).digest('hex');
 export const requestSha = req => sha256(stableJson(req));
@@ -103,28 +115,30 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- one run ----
 async function record(kind, id, seed) {
-  const scenario = read('faults/' + id + '.json');
+  const scenario = read((HELD_OUT.includes(id) ? 'faults_heldout/' : 'faults/') + id + '.json');
   const calls = [];
   const ask = async (k, req, t) => {
     const r = await call(req);
     ledger.calls++;
-    if (ledger.calls % 40 === 0) { console.log(`  ${ledger.calls} calls, spent $${ledger.spent_usd.toFixed(2)} of $${LIMIT} (${mins()} min)`); saveJson(LEDGER, ledger); }
+    if (ledger.calls % SAVE_EVERY === 0) saveJson(LEDGER, ledger);
+    if (ledger.calls % 40 === 0) console.log(`  ${ledger.calls} calls, spent $${ledger.spent_usd.toFixed(2)} of $${LIMIT} (${mins()} min)`);
     calls.push({ t, request_sha256: requestSha(req), reply_text: r.text, stop_reason: r.stop_reason, model: r.model, request_id: r.request_id,
       usage: r.usage, cost_usd: Math.round(r.usd * 1e6) / 1e6, latency_ms: r.latency_ms });
     return r.text;
   };
-  const ctrl = kind === 'hybrid' ? claudeHybrid(ask) : claudeDirect(ask);
-  const lane = new Lane({ scenario, seed, controller: ctrl });
+  const ctrl = CONTROLLER[kind](ask), tickS = ctrl.tickS;
+  const lane = new HallLane({ scenario, seed, controller: ctrl });
   await lane.run();
   const score = laneScore(lane);
   const usd = calls.reduce((a, c) => a + c.cost_usd, 0);
   const rec = {
-    format: 'hyperbolic-hall-recording/1', lane: kind === 'hybrid' ? 'hybrid' : 'claude', model: MODEL, effort: EFFORT, max_tokens: MAX_TOKENS,
-    prompt_version: CLAUDE_PROMPT_VERSION, scenario: id, seed, tick_s: ctrl.tickS, recorded: new Date().toISOString().slice(0, 10),
+    format: 'hyperbolic-hall-recording/1', lane: LANE[kind], model: MODEL, effort: EFFORT, max_tokens: MAX_TOKENS,
+    prompt_version: kind === 'selfyield' ? SELFYIELD_PROMPT_VERSION : CLAUDE_PROMPT_VERSION, scenario: id, seed, tick_s: tickS, recorded: new Date().toISOString().slice(0, 10),
     calls, cost_usd: Math.round(usd * 1e4) / 1e4,
     tokens: calls.reduce((a, c) => ({ input: a.input + c.usage.input, output: a.output + c.usage.output, cache_read: a.cache_read + c.usage.cache_read,
       cache_write: a.cache_write + c.usage.cache_write }), { input: 0, output: 0, cache_read: 0, cache_write: 0 }),
     invalid_replies: lane.decisions.filter(d => d.fallback).length + (kind === 'hybrid' ? ctrl.state.calls.filter(c => c.error).length : 0),
+    ...(kind === 'selfyield' ? { handoff: ctrl.handoff } : {}),
     score,
     check: { decisions_sha256: sha256(JSON.stringify(lane.decisions)), hist_sha256: sha256(JSON.stringify(lane.hist)) },
   };
@@ -132,8 +146,8 @@ async function record(kind, id, seed) {
 }
 
 // ---- schedule ----
-const estimates = { direct: [], hybrid: [] };
-const DEFAULT_EST = { direct: 3.0, hybrid: 1.2 };
+const estimates = { direct: [], hybrid: [], selfyield: [] };
+const DEFAULT_EST = { direct: 3.0, hybrid: 1.2, selfyield: 1.0 };
 const est = kind => (estimates[kind].length ? 1.25 * Math.max(...estimates[kind]) : DEFAULT_EST[kind]);
 let committed = 0; // estimated cost still to come from runs in progress
 const t0 = Date.now();
@@ -142,7 +156,7 @@ const mins = () => ((Date.now() - t0) / 60000).toFixed(1);
 async function runJob(job) {
   const e = est(job.kind);
   committed += e;
-  const tag = `[${job.kind === 'hybrid' ? 'hybrid' : 'claude'} ${job.id} seed ${job.seed}]`;
+  const tag = `[${LANE[job.kind]} ${job.id} seed ${job.seed}]`;
   let spentAtStart = ledger.spent_usd;
   try {
     const rec = await record(job.kind, job.id, job.seed);
@@ -150,10 +164,10 @@ async function runJob(job) {
     estimates[job.kind].push(rec.cost_usd);
     ledger.runs.push({ lane: rec.lane, scenario: job.id, seed: job.seed, status: 'saved', calls: rec.calls.length, cost_usd: rec.cost_usd });
     const s = rec.score;
-    console.log(`${tag} saved: ${rec.calls.length} calls, ${rec.invalid_replies} invalid, peak ${s.peak_inlet_c} C, ${s.minutes_over_limit} min over, ${s.energy_kwh} kWh, cost $${rec.cost_usd.toFixed(2)} | spent $${ledger.spent_usd.toFixed(2)} of $${LIMIT} (${mins()} min)`);
+    console.log(`${tag} saved: ${rec.calls.length} calls, ${rec.invalid_replies} invalid, ${rec.handoff ? 'yielded at minute ' + rec.handoff.minute + ', ' : ''}peak ${s.peak_inlet_c} C, ${s.minutes_over_limit} min over, ${s.energy_kwh} kWh, cost $${rec.cost_usd.toFixed(2)} | spent $${ledger.spent_usd.toFixed(2)} of $${LIMIT} (${mins()} min)`);
   } catch (err) {
     const lost = ledger.spent_usd - spentAtStart;
-    ledger.runs.push({ lane: job.kind === 'hybrid' ? 'hybrid' : 'claude', scenario: job.id, seed: job.seed, status: 'not saved: ' + err.message });
+    ledger.runs.push({ lane: LANE[job.kind], scenario: job.id, seed: job.seed, status: 'not saved: ' + err.message });
     console.log(`${tag} not saved (${err.message}) | spent $${ledger.spent_usd.toFixed(2)} of $${LIMIT}`);
     if (err instanceof ApiFatal) stopped = stopped || 'API error: ' + err.message;
     else if (!(err instanceof BudgetStop)) { stopped = stopped || 'error: ' + err.message; console.error(err.stack); }
@@ -182,7 +196,20 @@ const fits = job => {
   if (!ok) console.log(`[${job.kind} ${job.id} seed ${job.seed}] not started: spent $${ledger.spent_usd.toFixed(2)} + in progress ~$${committed.toFixed(2)} + this run ~$${est(job.kind).toFixed(2)} would pass $${LIMIT}`);
   return ok;
 };
-const todo = (kind, seed) => IDS.filter(id => !existsSync(fileFor(kind, id, seed))).map(id => ({ kind, id, seed }));
+const todo = (kind, seed, ids = IDS) => ids.filter(id => !existsSync(fileFor(kind, id, seed))).map(id => ({ kind, id, seed }));
+
+async function guardPlan() {
+  const all = [...HELD_OUT, ...IDS];
+  for (const jobs of [todo('direct', 1, HELD_OUT), todo('selfyield', 1, HELD_OUT), todo('selfyield', 1)]) if (!stopped) await pool(jobs, CONC, fits);
+  for (let seed = 2; !stopped && seed <= 30; seed++) {
+    const round = todo('selfyield', seed, all);
+    await pool(round, CONC, fits);
+    if (round.some(j => !existsSync(fileFor(j.kind, j.id, j.seed)))) break; // the budget does not cover a full round any more
+  }
+  saveJson(LEDGER, ledger);
+  const saved = ledger.runs.filter(r => r.status === 'saved');
+  console.log(`done: ${saved.filter(r => r.lane === 'claude').length} Claude and ${saved.filter(r => r.lane === 'selfyield').length} self yield runs saved; spent $${ledger.spent_usd.toFixed(4)} of $${LIMIT}` + (stopped ? '; ' + stopped : ''));
+}
 
 async function main() {
   if (!KEY) { console.error('ANTHROPIC_API_KEY is not set in this process; nothing was called.'); process.exit(2); }
@@ -198,6 +225,7 @@ async function main() {
     return;
   }
   console.log(`recording with ${MODEL}, effort ${EFFORT}; spent so far $${ledger.spent_usd.toFixed(2)} of $${LIMIT}`);
+  if (GUARD_PLAN) { await guardPlan(); return; }
   await pool(todo('direct', 1), CONC);
   if (!stopped) await pool(todo('hybrid', 1), CONC);
   for (let seed = 2; !stopped && seed <= 30; seed++) {
