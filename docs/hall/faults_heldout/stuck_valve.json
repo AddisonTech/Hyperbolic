@@ -1,0 +1,24 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "stuck_valve",
+ "name": "Stuck chilled water valve",
+ "description": "The chilled water header valve sticks part open at noon and passes at most 22 kg/s to the CRAH coils. The chillers look healthy and no alarm is raised. The valve is freed after 2 hours.",
+ "start": {
+  "day": 20,
+  "hour": 11,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "valve_stuck",
+   "kind": "chw_valve_stuck",
+   "label": "Chilled water flow capped at 22 kg/s",
+   "at_min": 20,
+   "until_min": 140,
+   "params": {
+    "flow_kg_s": 22
+   }
+  }
+ ]
+}

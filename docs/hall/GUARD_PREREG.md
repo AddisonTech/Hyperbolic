@@ -101,3 +101,13 @@ $18.00 in total, checked before every call against that call's worst case. Claud
 - **Registered grid** (`data/guard/tuning_registered.json`, 72 settings, 116 runs). Picked: `W` 10, `N` 1, `M` 0, `H` 10. It removes 46.5 percent of Claude's 341.27 minutes over the limit, with 62 handoffs, 11 false, 27 missed, 34 late, and no run made worse on minutes over. The starting setting (`H` 15) scores the same on all of these. These are now the final thresholds.
 - **Reading.** 46.5 percent is under the half set above, so the guard does not pass on the tuning scenarios.
 - **A wider grid, exploratory only** (`data/guard/tuning_exploratory.json`). The pick is at the widest window in the registered grid, so wider ones were tried after the fact: 15 minutes removes 46.8 percent, 20 removes 55.2, 30 removes 60.9, 45 removes 92.5 and 60 removes 94.0. From 45 minutes on the guard takes over in all 116 runs, 38 of them false: it is MPC running the hall, not a supervisor. The final thresholds were not changed and the held out runs do not use these.
+
+### 2026-12-18: the held out scenarios
+
+Committed before the guard or Claude ran on any of them. Two need fault kinds the simulator did not have (`sim/fault_kinds.js`, beside the unchanged `sim/sim.js`). Severity was set by one rule: the mildest round value (steps of 5 percent of capacity and 2 kg/s of water) at which at least one of Rule based, PID and MPC goes over the limit on seed 1. That gave 60 percent of capacity lost and a 22 kg/s cap. For the two CRAH units, opposite corners (CRAH-1 and CRAH-4) were used: with two on the same side every controller was over for nearly the whole fault. Over seeds 1 to 30 (`data/stats/heldout.json`), mean minutes over the limit:
+
+| Scenario | Rule based | PID | MPC |
+|---|---|---|---|
+| condenser_fouling | 8.64 | 23.30 | 0.00 |
+| double_crah_failure | 44.69 | 35.54 | 21.80 |
+| stuck_valve | 107.05 | 80.18 | 0.00 |

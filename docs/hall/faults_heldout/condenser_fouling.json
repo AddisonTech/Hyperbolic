@@ -1,0 +1,25 @@
+{
+ "format": "hyperbolic-hall-scenario/1",
+ "id": "condenser_fouling",
+ "name": "Condenser fouling",
+ "description": "The running chillers lose capacity as their condensers foul: from none to 60 percent over 40 minutes from noon on a busy, hot afternoon, then level. The tubes are cleared after 2 hours.",
+ "start": {
+  "day": 27,
+  "hour": 11,
+  "minute": 40
+ },
+ "duration_min": 180,
+ "faults": [
+  {
+   "id": "fouling",
+   "kind": "capacity_fouling",
+   "label": "Chillers lose capacity over 40 minutes, to 60 percent lost",
+   "at_min": 20,
+   "until_min": 140,
+   "params": {
+    "loss": 0.6,
+    "ramp_min": 40
+   }
+  }
+ ]
+}
