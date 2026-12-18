@@ -94,3 +94,10 @@ $18.00 in total, checked before every call against that call's worst case. Claud
 - Anything less is reported as not working, with the numbers.
 
 ## Record of what was run
+
+### 2026-12-18: tuning
+
+- **A look before the grid.** While checking that the held copy matches what MPC really does, the projections along the seed 1 recordings of trip_during_spike, crah_failure, containment_breach and cascade were printed. The copy's 15 minute projection was within 0.1 C of the real one wherever the faults did not change in that time. Nothing in the rule or the grid was changed after it.
+- **Registered grid** (`data/guard/tuning_registered.json`, 72 settings, 116 runs). Picked: `W` 10, `N` 1, `M` 0, `H` 10. It removes 46.5 percent of Claude's 341.27 minutes over the limit, with 62 handoffs, 11 false, 27 missed, 34 late, and no run made worse on minutes over. The starting setting (`H` 15) scores the same on all of these. These are now the final thresholds.
+- **Reading.** 46.5 percent is under the half set above, so the guard does not pass on the tuning scenarios.
+- **A wider grid, exploratory only** (`data/guard/tuning_exploratory.json`). The pick is at the widest window in the registered grid, so wider ones were tried after the fact: 15 minutes removes 46.8 percent, 20 removes 55.2, 30 removes 60.9, 45 removes 92.5 and 60 removes 94.0. From 45 minutes on the guard takes over in all 116 runs, 38 of them false: it is MPC running the hall, not a supervisor. The final thresholds were not changed and the held out runs do not use these.
