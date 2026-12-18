@@ -53,3 +53,10 @@ test('recording and replay agree: an asynchronous run gives the same lane as a s
   await a.run(); b.runSync();
   assert.deepEqual(a.hist, b.hist); assert.deepEqual(a.decisions, b.decisions); assert.deepEqual(a.controller.handoff, b.controller.handoff);
 });
+
+test('every self yield recording replays to its recorded result, yield included', async () => {
+  const { listRecordings, replay } = await import('../../docs/hall/tools/replay_lib.mjs');
+  const all = listRecordings().filter(r => r.lane === 'selfyield');
+  assert.ok(all.length >= 11);
+  for (const { file, rec } of all) assert.deepEqual(replay(rec).problems, [], file);
+});

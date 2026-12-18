@@ -1,6 +1,6 @@
 // Statistics on the held out scenarios, in the form of data/stats/live.json and recorded.json: Rule based, PID
-// and MPC over seeds 1 to 30, and the recorded lanes with their real sample counts. Writes
-// data/stats/heldout.json. The guard is not run here.
+// and MPC over seeds 1 to 30, and the Claude recordings with their real sample counts. Writes
+// data/stats/heldout.json. Guard and Self yield are in data/guard/summary.json (tools/guard_check.mjs).
 // Run: node docs/hall/tools/heldout_stats.mjs
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { HallLane } from '../sim/hall_lane.js';
@@ -12,7 +12,7 @@ import { summarize, METRICS } from './stats_lib.mjs';
 
 const HERE = new URL('../', import.meta.url), SEEDS = 30;
 const read = p => JSON.parse(readFileSync(new URL(p, HERE), 'utf8'));
-const RECORDED = { claude: 'data/claude_scenarios/', selfyield: 'data/selfyield_scenarios/' };
+const RECORDED = { claude: 'data/claude_scenarios/' };
 const out = { format: 'hyperbolic-hall-stats/1', kind: 'held out scenarios: live simulation, and recorded Claude decisions with their own n', seeds: [1, SEEDS], metrics: METRICS, scenarios: {} };
 for (const id of read('faults_heldout/index.json').scenarios) {
   const scenario = read('faults_heldout/' + id + '.json'), row = out.scenarios[id] = {};
