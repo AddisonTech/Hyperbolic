@@ -111,3 +111,7 @@ Committed before the guard or Claude ran on any of them. Two need fault kinds th
 | condenser_fouling | 8.64 | 23.30 | 0.00 |
 | double_crah_failure | 44.69 | 35.54 | 21.80 |
 | stuck_valve | 107.05 | 80.18 | 0.00 |
+
+### 2026-12-18: how the self yield comparison is counted
+
+Written while the first Claude runs were recording, before any self yield run had finished or been read. After a yield the lane is MPC's, so the rule stops watching there: a yield counts as before the guard when the rule had not fired by that step, and every such yield is of the kind "what it would have done afterwards is unknown". A yield on the same step as the rule, or later, does not count as before. The runs counted under "where the rule fires or Claude goes over" are those where the rule fired in the self yield run, or Claude went over the limit in it before yielding, or Claude alone went over on the same scenario and seed.
