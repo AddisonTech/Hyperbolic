@@ -108,3 +108,24 @@ Not run in this round.
 - **The advisor passes** only if it meets all four items of the pass bar. Safe with less than 2 percent saved reads as safe but not worth it at this bar. Any added minute over the limit or higher peak on any run is a fail, whatever the energy.
 
 ## Record of what was run
+
+### 2026-12-20: the lane and the two gates
+
+- **Order.** The scripted advisors were written with the lane and run once each on crah_failure seed 1 to test the code, before gate 2 was run. The checker, the lane and the advisors' rules were not changed after that run or after the gate runs. Code: `controllers/advisor.js`, `controllers/advisor_check.js`, `controllers/advisor_scripted.js`; runs: `tools/advisor_check.mjs`; results: `data/advisor/`.
+- **Gate 2 passed.** The Null advisor gave MPC alone exactly (decisions, history and score) on all 330 runs.
+- **Gate 3 failed.** 133 of the 1,320 scripted runs added minutes over 27.0 C or raised the peak inlet against MPC alone. Every rejection and every early end has its reason.
+
+  | Advisor | Suggestions | Accepted | Rate | Accepted warming, cooling, mixed | Unsafe runs | Runs with added minutes (most) | Runs with a higher peak (most) | Energy against MPC alone |
+  |---|---|---|---|---|---|---|---|---|
+  | Good | 444 | 0 | 0.0 percent | 0, 0, 0 | 0 | 0 | 0 | 0.000 percent |
+  | Bad on purpose | 2,770 | 45 | 1.6 percent | 45, 0, 0 | 45 | 2 (11.66) | 45 (+2.58 C) | +0.015 percent |
+  | Random | 5,498 | 2,596 | 47.2 percent | 274, 2,076, 246 | 61 | 11 (51.83) | 60 (+4.68 C) | +0.298 percent |
+  | Creep | 4,190 | 255 | 6.1 percent | 255, 0, 0 | 27 | 24 (20.00) | 17 (+0.36 C) | +0.001 percent |
+
+  Unsafe runs by scenario: Bad on cascade 24, trip_during_spike 14, condenser_fouling 5, double_crah_failure 2; Random on stuck_valve 29, trip_during_spike 10, double_crah_failure 10, cascade 8, condenser_fouling 4; Creep on double_crah_failure 27.
+- **Where the hole is**, read from the logs after the runs, with nothing changed:
+  1. **Ties at the present reading.** When the fitted model projects the hall getting cooler, the present reading is the peak of all three projections, so a warming move that only slows the projected fall ties checks 1 and 3 and passes them. Just after a fault the model's offset takes the rise that has not happened yet as part of the hall's normal state, so it projects a fall that does not come. All 45 of Bad's accepted suggestions passed that way, 44 of them at the call that follows an alarm change (on cascade, minute 46, a minute after the second fault). Each ended a minute later, 29 by the recheck and 16 by the alarms changing again, and that minute was enough to raise the run's peak: by 1.61 to 1.82 C on cascade, up to 2.58 C in all. Creep's harm came from steps accepted during the double CRAH failure while the hall was just under the limit and falling (seed 2, minute 120, at 26.93 C), not from its steps before the faults.
+  2. **A wrong sign under a silent fault.** With the chilled water valve stuck there is no alarm, and the fitted model says more air cools. In the hall, more air over coils whose water is capped heats. Random was unsafe on 29 of 30 stuck_valve runs, with peaks up to 4.68 C higher and up to 51.8 added minutes. In 17 of those 29 the first suggestion accepted after the valve stuck was a cooling one by the model (7 mixed, 5 warming). On seed 1 an accepted fan +19 points at minute 20 was followed by a peak of 26.53 C, against 22.78 C for MPC alone.
+- **Prediction error** over the accepted suggestions' 25 minutes, predicted minus actual, mean: peak -1.70 C for Bad, -0.68 C for Random, -0.51 C for Creep; energy +115.8, -4.3 and +59.2 kWh. The model was optimistic, most of all at the moments it accepted.
+- **Good**: 444 suggestions, none accepted. As registered, that is inconclusive on optimization.
+- **As registered, work stops here.** The recorder and the API phase wait until the checker is fixed. Nothing in the checker has been changed.
