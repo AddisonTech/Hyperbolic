@@ -149,4 +149,72 @@ The addendum is committed, pushed and sent to the person who suggested this exer
 
 ## Record of what was run
 
-Nothing yet.
+### 2026-12-22: environment and source
+
+- Python 3.9.13 for Windows from the official NuGet package, in its own folder. On Windows it is the only Python version for which every requirement of the exercise has a package. All of them installed, none was left out. The ones that matter to the simulation: numpy 1.26.4, pandas 2.3.3, torch 2.8.0, gymnasium 0.28.1, scikit-learn 1.2.2, NREL-PySAM 8.0.0. The full list is in `environment.txt`. The exercise does not pin PySAM, which produces the solar, or torch, so these are what installed on this date.
+- Exercise repository at commit `28ab31e88f9f4e1559bca7be3aaae8c918a20f83`, simulator code unmodified. The simulator is imported from `annex96_source/citylearn/__init__.py`, version 2.3.1. No citylearn package is installed.
+- The simulator's two sizing catalogs were downloaded once from intelligent-environments-lab/CityLearn at tag v2.3.1 (URLs in `catalog_manifest.json`). The same two files in the exercise repository are identical.
+  - `battery_choices.yaml`: SHA-256 `2271531b7b032c700db2a785e9426b7194eb41030721ef3d2d616f3c0eb19d40`
+  - `lbl-tracking_the_sun-res-pv.csv`: SHA-256 `05a3f248a7250c47fac432b845b398b1605a65aaeecf43f16f62948cc06f3ce8`
+- `runner.py` refuses data in the source folder, any step past 743 without the final scoring flag, data that does not match the January manifest, and any network use. The refusals are tested. In both January runs a step to 744 was also tried and refused. The final scoring flag has not been used to start the simulator.
+- Before the copies were made, the dataset's `schema.json` was opened directly in the source folder, along with the first 744 rows of some files. The schema holds settings, including each home model's yearly minimum and maximum input values, and no hourly data. No February value was viewed.
+
+### 2026-12-22: Gate 2, passed
+
+`scorer.py` passes its hand worked cases in `tests/test_annex96_scorer.py`. It was committed in `b8a6e9d` before any simulator output existed.
+
+### 2026-12-22: Gate 3, passed
+
+The January copies were made by `tools/make_january_copies.py`. All 20,832 copied rows (744 in each of 28 files) match the source rows, and `schema.json` and the 25 model files are identical. Manifest: `january_manifest.json`, SHA-256 `d2b2f6ef6e633451180d681c15b12782b8f91923b33a794b548975f67618a9b9` (LF line endings).
+
+### 2026-12-22: Gate 4, failed
+
+No candidate reproduces the January target, with or without the zero floor. There is no lane 1 yet and development stops here. Errors are each day's average load against that day's target.
+
+| Controller, shipped defaults, battery idle | Zero floor | Days within 1% | Worst day | Mean absolute error | Mean error | Days above / below |
+|---|---|---|---|---|---|---|
+| TemperatureBasedRBC | yes | 4 of 31 | +39.8% (day 12) | 13.9% | +3.9% | 19 / 12 |
+| TemperatureBasedRBC | no | 1 of 31 | +37.8% (day 12) | 15.4% | -6.7% | 10 / 21 |
+| PITemperatureController | yes | 2 of 31 | +36.0% (day 12) | 13.8% | +5.7% | 18 / 13 |
+| PITemperatureController | no | 1 of 31 | +34.2% (day 12) | 14.1% | -3.2% | 13 / 18 |
+
+- With the zero floor both controllers run above the target on average, without it both run below. The daily errors go both ways, so no single offset explains the gap.
+- Comparing with the day before or after makes the match worse, so the gap is not a shifted calendar.
+- Checked in both runs: 25 separate agents, each home with its own temperature, its own setpoint and, for the PI controller, its own integral. Every heating action matches one worked out separately from that home's own readings. No battery moved any energy in any hour. A second run gave identical results.
+- Diagnostic only, not a candidate: the simulator's own series without storage has 1 of 31 days within 1 percent under TemperatureBasedRBC (mean absolute error 15.4 percent) and 1 of 31 days within 1 percent under PITemperatureController (mean absolute error 14.1 percent). With idle batteries it is the same as the load without the floor.
+- The cause has not been investigated yet. Nothing was tuned. All daily values are in `january_checks.json`.
+
+### 2026-12-22: January facts
+
+- Batteries start empty, in all 25 homes.
+- The three solar forecast columns look 6, 12 and 24 hours ahead. Against what happened, direct sun is off by 1.5, 3.4 and 6.0 W/m2 on average, where January's mean is 127. An hour either way and the error is above 50.
+- Heating actions have no effect in steps 1 to 14. The home models need that much history first, and until then the simulator delivers the heating in the data file. By the simulator's code, battery actions are not held back this way. No battery has been moved yet to confirm it.
+- Sizes worked out from January:
+
+| Home | Battery kWh | Battery kW | Heat pump kW |
+|---|---|---|---|
+| 112208 | 37.8 | 2.88 | 19.5 |
+| 147002 | 21.0 | 3.84 | 26.4 |
+| 179247 | 16.0 | 3.32 | 6.3 |
+| 199613 | 32.4 | 2.88 | 19.5 |
+| 20199 | 40.0 | 2.50 | 28.7 |
+| 216895 | 16.5 | 1.61 | 7.4 |
+| 223581 | 16.2 | 2.88 | 8.1 |
+| 245723 | 38.5 | 1.28 | 26.8 |
+| 247942 | 13.5 | 3.30 | 7.7 |
+| 319918 | 14.4 | 7.68 | 7.8 |
+| 376570 | 32.4 | 2.88 | 20.3 |
+| 408344 | 25.0 | 2.50 | 7.7 |
+| 409896 | 16.2 | 2.88 | 12.7 |
+| 411001 | 13.5 | 3.30 | 12.0 |
+| 425540 | 21.0 | 1.28 | 16.4 |
+| 4421 | 14.4 | 7.68 | 16.5 |
+| 460412 | 16.0 | 3.32 | 16.2 |
+| 467125 | 22.2 | 7.07 | 12.6 |
+| 481052 | 35.0 | 2.50 | 18.8 |
+| 485614 | 31.5 | 1.28 | 9.8 |
+| 498771 | 14.4 | 7.68 | 9.6 |
+| 525859 | 15.0 | 2.50 | 12.0 |
+| 538628 | 10.5 | 3.84 | 6.7 |
+| 76701 | 16.0 | 3.32 | 8.3 |
+| 88386 | 24.0 | 3.32 | 11.1 |
