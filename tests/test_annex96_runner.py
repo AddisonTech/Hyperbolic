@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,19 @@ rn = load()
 def no_simulator(monkeypatch):
     """Fails the test if a refusal comes too late, after the simulator is imported."""
     monkeypatch.setattr(rn, "import_simulator", lambda *a: pytest.fail("the simulator was imported"))
+
+
+def listing(files):
+    """Manifest entries for made up file contents."""
+    return {n: {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()} for n, b in files.items()}
+
+
+@pytest.fixture
+def no_reading(monkeypatch):
+    """Fails the test if any file is opened."""
+    for name in ("read_bytes", "read_text", "open"):
+        monkeypatch.setattr(Path, name, lambda self, *a, **k: pytest.fail(f"{self.name} was read"))
+    monkeypatch.setattr("builtins.open", lambda file, *a, **k: pytest.fail(f"{file} was read"))
 
 
 @pytest.mark.parametrize("inside", ["", "data", "data/datasets/annex96_ce1_vt_neighborhood", "data/../citylearn"])
@@ -53,17 +67,50 @@ def test_steps_past_january_are_refused_without_the_flag(no_simulator, tmp_path)
 
 def test_data_that_is_not_in_the_manifest_is_refused(no_simulator, tmp_path):
     (tmp_path / "a.csv").write_bytes(b"january")
-    files = {"a.csv": {"sha256": hashlib.sha256(b"january").hexdigest()}}
+    files = listing({"a.csv": b"january"})
     rn.check_files(tmp_path, files, exact=True)
     (tmp_path / "b.csv").write_bytes(b"more")
     rn.check_files(tmp_path, files, exact=False)
     with pytest.raises(rn.Refused, match="b.csv"):
         rn.check_files(tmp_path, files, exact=True)
-    (tmp_path / "a.csv").write_bytes(b"february")
+    (tmp_path / "a.csv").write_bytes(b"changed")  # the same size, so only the hash can tell
     with pytest.raises(rn.Refused, match="a.csv"):
         rn.check_files(tmp_path, files, exact=False)
     with pytest.raises(rn.Refused, match="does not match the manifest"):
         rn.start(tmp_path)
+
+
+def test_an_oversized_file_is_refused_unread(tmp_path, request):
+    # b.csv has an extra row. a.csv is fine and comes first, and is not read either.
+    (tmp_path / "a.csv").write_bytes(b"1\n")
+    (tmp_path / "b.csv").write_bytes(b"1\n2\n")
+    request.getfixturevalue("no_reading")
+    with pytest.raises(rn.Refused, match="does not match the manifest: b.csv"):
+        rn.check_files(tmp_path, listing({"a.csv": b"1\n", "b.csv": b"1\n"}), exact=True)
+
+
+def test_a_link_out_of_the_folder_is_refused_unread(tmp_path, request):
+    folder, outside = tmp_path / "approved", tmp_path / "outside"
+    folder.mkdir()
+    outside.mkdir()
+    (outside / "a.csv").write_bytes(b"1\n")
+    try:
+        os.symlink(outside / "a.csv", folder / "a.csv")
+    except OSError:  # Windows without the right to make symbolic links: a junction leads outside just the same
+        import _winapi
+        _winapi.CreateJunction(str(outside), str(folder / "a.csv"))
+    request.getfixturevalue("no_reading")
+    with pytest.raises(rn.Refused, match="a.csv is a link"):
+        rn.check_files(folder, listing({"a.csv": b"1\n"}), exact=True)
+
+
+def test_a_symbolic_link_is_refused_unread_wherever_it_points(tmp_path, monkeypatch, request):
+    # The link flag alone is enough. It is set by hand here so that this runs on every system.
+    (tmp_path / "a.csv").write_bytes(b"1\n")
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self.name == "a.csv")
+    request.getfixturevalue("no_reading")
+    with pytest.raises(rn.Refused, match="a.csv is a link"):
+        rn.check_files(tmp_path, listing({"a.csv": b"1\n"}), exact=True)
 
 
 def test_a_schema_that_points_outside_the_data_folder_is_refused(tmp_path):

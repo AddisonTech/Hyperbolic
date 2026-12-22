@@ -48,11 +48,21 @@ def check_step(step: int, final_scoring: bool = False) -> None:
 
 
 def check_files(folder: Path, files: dict, exact: bool) -> None:
-    """Every listed file is there with its recorded hash. With `exact`, nothing else is there either."""
+    """Every listed file is there with its recorded size and hash. With `exact`, nothing else is there either.
+
+    Names, links and sizes are checked for every file before any file is read, so a link out of the folder or a file
+    holding more than it should is refused with its contents unread.
+    """
     found = {p.name for p in folder.iterdir()} if folder.is_dir() else set()
     wrong = set(files) - found | (found - set(files) if exact else set())
-    wrong |= {n for n in set(files) & found
-              if hashlib.sha256((folder / n).read_bytes()).hexdigest() != files[n]["sha256"]}
+    for name in sorted(set(files) & found):
+        path = folder / name
+        if path.is_symlink() or path.resolve() != folder.resolve() / name:
+            raise Refused(f"{folder.name}: {name} is a link, not a file in the folder")
+        if path.stat().st_size != files[name]["bytes"]:
+            wrong.add(name)
+    if not wrong:
+        wrong = {n for n in files if hashlib.sha256((folder / n).read_bytes()).hexdigest() != files[n]["sha256"]}
     if wrong:
         raise Refused(f"{folder.name}: does not match the manifest: {', '.join(sorted(wrong))}")
 
