@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { HallLane } from '../../docs/hall/sim/hall_lane.js';
 import { laneScore } from '../../docs/hall/sim/score.js';
 import { mpc } from '../../docs/hall/controllers/mpc.js';
@@ -75,4 +76,16 @@ test('the oracle picks the lowest energy safe option by the true outcome, record
   assert.deepEqual(laneScore(replay(sc, 1, r.oracle.plan)), r.score);
   assert.ok(r.score.minutes_over_limit <= base.minutes_over_limit && r.score.peak_inlet_c <= base.peak_inlet_c);
   assert.ok(r.score.energy_kwh <= base.energy_kwh);
+});
+
+test('the saved registered results reproduce: seed 1 of trip_during_spike, every call and option, and every saved run is safe', () => {
+  const saved = JSON.parse(readFileSync(new URL('../../docs/hall/data/oracle/oracle.json', import.meta.url), 'utf8'));
+  const calls = JSON.parse(readFileSync(new URL('../../docs/hall/data/oracle/oracle_calls.json', import.meta.url), 'utf8'));
+  // seeds 1 to 5 only: the departure recorded in ORACLE_PREREG.md on 2026-12-22
+  assert.equal(saved.exploratory, undefined); assert.equal(saved.grid_options, 26); assert.deepEqual(saved.seeds, [1, 5]);
+  assert.equal(saved.runs.length, 55); assert.equal(calls.runs.length, 55); assert.ok(saved.runs.every(r => r.safe && r.minutes_over <= r.minutes_over_mpc && r.peak_c <= r.peak_mpc_c));
+  const sc = loadScenario('trip_during_spike'), r = oracleRun(sc, 1, laneScore(alone(sc, 1)));
+  const run = saved.runs.find(x => x.scenario === 'trip_during_spike' && x.seed === 1);
+  assert.equal(r.score.energy_kwh, run.energy_kwh); assert.equal(r.score.peak_inlet_c, run.peak_c); assert.equal(r.oracle.calls.length, run.calls);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.oracle.calls)), calls.runs.find(x => x.scenario === 'trip_during_spike' && x.seed === 1).calls);
 });
