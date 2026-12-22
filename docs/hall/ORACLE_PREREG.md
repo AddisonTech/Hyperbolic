@@ -53,3 +53,9 @@ Once, after the registered run: the same oracle with the setpoint and fan limits
 3. Every oracle run is safe by the rule above, and a second run of the whole registered set gives identical results.
 
 ## Record of what was run
+
+### 2026-12-22: a departure from the registered seed rule
+
+- 2026-12-20: the run tool was tested on seed 1 of all eleven scenarios (11 runs, 2.1 minutes). Then seeds 1 to 5 of all eleven ran as the rule's timing run: 55 runs in 7.4 minutes of wall time, under the 15 minutes the rule sets, so the rule called for all 30 seeds.
+- The run on seeds 1 to 30 started next and was stopped at 154 of its 330 runs when the terminal it ran in was closed. It wrote no results, and none of it is used.
+- **This departs from the registered rule.** The owner decided, for machine time alone, to run seeds 1 to 5 only: the registered run, its repeat for gate 3, and the exploratory run. The reading below uses seeds 1 to 5 and says so. Nothing above this heading has been changed.
