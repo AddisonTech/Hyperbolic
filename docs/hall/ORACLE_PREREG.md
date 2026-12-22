@@ -59,3 +59,33 @@ Once, after the registered run: the same oracle with the setpoint and fan limits
 - 2026-12-20: the run tool was tested on seed 1 of all eleven scenarios (11 runs, 2.1 minutes). Then seeds 1 to 5 of all eleven ran as the rule's timing run: 55 runs in 7.4 minutes of wall time, under the 15 minutes the rule sets, so the rule called for all 30 seeds.
 - The run on seeds 1 to 30 started next and was stopped at 154 of its 330 runs when the terminal it ran in was closed. It wrote no results, and none of it is used.
 - **This departs from the registered rule.** The owner decided, for machine time alone, to run seeds 1 to 5 only: the registered run, its repeat for gate 3, and the exploratory run. The reading below uses seeds 1 to 5 and says so. Nothing above this heading has been changed.
+
+### 2026-12-22: the runs, the gates and the reading
+
+Run with `node docs/hall/tools/oracle_run.mjs --seeds 1-5` (12 worker threads; 4.5 minutes of wall time for 55 runs), then the same again into a scratch folder for the repeat (5.8 minutes), then with `--exploratory` (21.7 minutes). Results: `data/oracle/oracle.json` and `oracle_calls.json`, which hold every call with every option tried, its energy, minutes over, peak and whether it is safe, the one picked and why. The exploratory files are `data/oracle/exploratory_doubled_limits*.json`, and both say EXPLORATORY inside.
+
+- **Gate 2 passed**: with an empty grid the oracle gives MPC alone exactly (decisions, history and score) on seed 1 of all eleven scenarios (`tests/hall/test_oracle.mjs`).
+- **Gate 3 passed**: all 55 runs are safe by the registered rule (no added minutes over 27.0 C and no higher peak than MPC alone on any run), and the repeat gave byte identical files. So did the timing run of 2026-12-20.
+
+**Energy saved against MPC alone, seeds 1 to 5** (kWh are means over the five seeds; saved is 1 minus the ratio of the summed energies; range is over seeds):
+
+| Scenario | MPC alone kWh | Oracle kWh | Saved % | Range % | Calls with a pick | Exploratory saved % |
+|---|---|---|---|---|---|---|
+| chiller_trip | 5873.1 | 5861.5 | 0.20 | 0.14 to 0.23 | 54 of 95 | 0.20 |
+| crah_failure | 5662.6 | 5656.2 | 0.11 | 0.08 to 0.14 | 44 of 95 | 0.11 |
+| rack_load_spike | 5151.2 | 5092.9 | 1.13 | 0.93 to 1.33 | 90 of 90 | 1.13 |
+| utility_loss | 4868.0 | 4838.6 | 0.60 | 0.59 to 0.62 | 102 of 110 | 0.61 |
+| sensor_drift | 4768.5 | 4759.7 | 0.18 | 0.17 to 0.19 | 51 of 90 | 0.18 |
+| cascade | 5903.0 | 5890.4 | 0.21 | 0.14 to 0.29 | 62 of 100 | 0.21 |
+| containment_breach | 4916.6 | 4911.7 | 0.10 | 0.09 to 0.11 | 28 of 90 | 0.10 |
+| trip_during_spike | 6865.5 | 6764.2 | 1.48 | 1.46 to 1.49 | 82 of 100 | 1.47 |
+| condenser_fouling | 5711.7 | 5585.9 | 2.20 | 1.14 to 2.72 | 81 of 95 | 2.21 |
+| double_crah_failure | 4446.9 | 4396.0 | 1.14 | 0.69 to 2.04 | 68 of 102 | 1.10 |
+| stuck_valve | 4764.7 | 4565.4 | 4.18 | 3.82 to 4.41 | 88 of 90 | 1.96 |
+| **all eleven** | **5357.4** | **5302.1** | **1.03** | **0.08 to 4.41** | **750 of 1,057** | **0.85** |
+
+- **What it picked.** 750 suggestions in 1,057 calls. At the other 307 calls no safe option used less energy than no suggestion; there was never a call with no safe option. As labeled, the picks were: setpoint down and fan down 467, setpoint down and fan up 114, precool 65, setpoint up alone 52, setpoint up and fan down 37, setpoint up and fan up 15. MPC sits at the 15.0 C setpoint floor, so a setpoint cut changes nothing there: all 581 picks with a setpoint cut used exactly the energy of the same fan change with no setpoint change, and won only on grid order. **In effect**: fan down alone 467, fan up alone 114, precool 65, setpoint up alone 52, setpoint up and fan down 37, setpoint up and fan up 15. The most picked option was "setpoint -1 C, fan -10" (466), in effect fan -10.
+- **Nothing to save**: no scenario. The oracle picked a suggestion in every run. The smallest savings were containment_breach (0.10 percent), crah_failure (0.11 percent) and sensor_drift (0.18 percent).
+- **Exploratory, not part of the reading** (doubled limits, 82 options, seeds 1 to 5, all 55 runs safe): 0.85 percent saved, less than the registered grid. 117 of its 741 picks were really beyond the registered limits (588 of its setpoint cuts again tied the floor). It lost most on stuck_valve (1.96 percent against 4.18). On seed 1 the two oracles agree until minute 20, where the wider grid took +1.5 C with fan -10 instead of +1.0 C with fan -10: cheaper at that call, judged with no suggestion afterwards, but the path after it saved less. The wider limits did not raise the ceiling this greedy oracle reaches. Being greedy limits it at least as much as the registered limits do.
+
+**Reading, as registered: under 2 percent.** The oracle, knowing everything and judged on the true outcome, saved 1.03 percent of energy against MPC alone across all eleven scenarios on seeds 1 to 5. No advisor using this suggestion list can meet the 2 percent bar, and the January API phase as registered in `ADVISOR_PREREG.md` is called off. Two scenarios, stuck_valve and condenser_fouling, are above 2 percent on their own; the registered reading is across all eleven. Limits, as stated before running: seeds 1 to 5 only (the departure above), and a greedy oracle on a grid, so the best sequence of suggestions could save somewhat more.
