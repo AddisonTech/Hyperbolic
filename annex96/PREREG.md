@@ -218,3 +218,70 @@ No candidate reproduces the January target, with or without the zero floor. Ther
 | 538628 | 10.5 | 3.84 | 6.7 |
 | 76701 | 16.0 | 3.32 | 8.3 |
 | 88386 | 24.0 | 3.32 | 11.1 |
+
+### 2026-12-22: Amendment 1, why Gate 4 failed and how the work goes on
+
+Numbers are from `tools/lane1_check.py`, run on the January copies on this machine. A second run gave an identical file. Everything is in `lane1_january.json`.
+
+#### Finding
+
+- The January target was produced by the organizers' own baseline run, committed to the exercise repository on 2025-12-10 (commit `309b49d`). Its floored January load matches the target on all 31 days. The largest difference is 0.000004 percent.
+- That run used PITemperatureController with kp 0.01 and ki 0.05 (`deploy_model.py` line 233 in that commit, `utilities/deploy_model.py` line 233 at the pinned commit) and moved no battery energy. Gate 4 tried the shipped defaults, kp 0.2 and ki 0.005.
+- That run's solar, estimated from its generation, was about 125 kW across the 25 homes. The shipped setup has 241 kW. Solar sizing changed on 2026-01-19 (commits `3d9e44f` and `ea9fac7`). The Vermont target file has no later commit.
+- The measured numbers are below. "This run" is PITemperatureController with kp 0.01 and ki 0.05 on the shipped setup, battery idle. Its batteries moved no energy, and every heating action matches one worked out separately for that home. The two swaps are diagnostic calculations using recorded loads, not simulations.
+
+| January, 25 homes, 744 hours | Result |
+|---|---|
+| **Daily average load against the target** | |
+| Organizers' run, floored | 31 of 31 days within 1% |
+| This run, floored | 0 of 31 days within 1%, mean error -7.22%, worst -12.02% (day 24), all 31 days below |
+| This run, without the floor | 0 of 31 days within 1%, mean error -12.74%, worst -45.84% (day 28), all 31 days below |
+| Swap: this run's load with the organizers' solar, floored | 30 of 31 days within 1%, mean absolute error 0.15%, worst +1.45% (day 26) |
+| Swap: the organizers' load with this run's solar, floored | 0 of 31 days within 1%, mean absolute error 7.25%, worst -12.26% (day 24), all 31 days below |
+| **Score of this run** | |
+| Deciding number (mean daily CV-RMSE) | 35.83 |
+| **The two runs side by side** | |
+| Battery energy moved, organizers' run and this run | 0 kWh and 0 kWh |
+| Solar size, organizers' run (estimated) and this run | 124.8 kW and 241.0 kW |
+| Mean hourly heating difference per home, organizers' run minus this run | -0.0717 kWh in home 245723, within 0.00001 kWh in the other 24 |
+| Largest heating difference in any one hour | 14.76 kWh in home 245723, 0.0035 kWh in the other 24 |
+| **Comfort in this run** | |
+| Home hours below 20 C, above 24 C, in the band | 73.5%, 1.6%, 24.8% |
+| Hours outside the band per home | median 583, from 275 to 744 |
+| Hours below 20 C per home | median 583, worst 744, 5 homes below 20 C for all 744 hours |
+| Degree hours below 20 C per home | median 1,213, worst 3,300 (home 425540) |
+| Degree hours above 24 C per home | median 0, worst 340 (home 245723) |
+| Coldest indoor temperature | 7.2 C |
+| Home hours more than 1 C below the home's own heating setpoint | 51.4% |
+| Of the 9,802 home hours with a setpoint of 20 C or more, share below 20 C | 52.5% |
+| **Homes whose comfort condition is nonbinding** | |
+| Lane 1 hours outside the band plus 7 reach the 744 scored hours | 7 of 25 homes (28%) |
+| Their lane 1 hours outside the band | 744 in homes 179247, 319918, 425540, 460412 and 76701, 741 in home 467125, 738 in home 409896 |
+
+- The last gap of about 1 percent (up to 1.45 percent, on day 26) is not explained. The organizers' run covered January and February in one run, so equipment sized from both months is a possible cause. Not tested, because it would need February data.
+- What the comparison does show is that the gap comes from one home. In home 245723 the two runs' heating agrees to within 0.01 kWh in every hour until step 232, on day 10, and then moves apart. In the other 24 homes it agrees all month. A difference in heat pump size would be expected to show from the start and in more homes. A small numerical difference that grows would fit better, but that has not been tested either.
+
+#### Decisions
+
+- Gate 4 stays failed. Work goes on under this amendment.
+- The simulator, dataset and target stay as shipped at `28ab31e`. This supports comparability with others using the repository. It does not guarantee it, since their scoring is not known.
+- Lane 1 is PITemperatureController with kp 0.01 and ki 0.05, other settings default, battery idle. Reason: it is the controller that produced the target.
+- Lane 1 does not reproduce the target on the shipped setup. Every lane is scored against the same target, so lanes compare fairly with each other. A lane's distance from the target includes this offset, and February's offset is not known.
+- The comfort condition and every winning criterion are unchanged. The condition measures how long a home is outside the band, not how far. Under lane 1, 73.5 percent of January home hours are below 20 C. For the 7 nonbinding homes the condition cannot reject any controller, because lane 1's hours plus the allowance of 7 already reach the whole month. These are January counts. February's are not known.
+- Supplementary reporting, which changes no winning criterion. Every lane's report will give:
+  - the share of home hours below 20 C, above 24 C and in the band
+  - hours outside the band per home
+  - hours below 20 C per home: median, worst, and how many homes are below 20 C in every hour
+  - degree hours below 20 C and above 24 C per home
+  - the coldest indoor temperature
+  - the share of home hours more than 1 C below the home's own heating setpoint
+  - of the home hours with a setpoint of 20 C or more, the share below 20 C
+  - the change in each of these against lane 1
+  - the largest increase in discomfort degree hours for any single home against lane 1
+- Every official run, February included, is made on this machine with the packages in `environment.txt`. The same code on a second machine gave a different January deciding number for the default PI controller (41.71 here, 42.52 there).
+
+#### Disclosures
+
+- On 2026-12-22 the organizers' run files (`outputs` folder in commit `309b49d`) were read on a second machine, the first 744 rows of each file, by a reader that stops there. Those files also hold February rows. No February value was kept or viewed. Those files are off limits from here on.
+- On that second machine, exploratory January runs were made of both thermostat controllers, with default and organizers' gains, battery idle and on its default schedule, plus two checks that are not evidence: the December sizing code on January copies, and one solar multiplier fitted to the target. None was used to choose anything except to confirm the organizers' gains.
+- The evidence file holds the January rows of the organizers' run (25 homes, 744 hours). It is not in this repository. Its SHA-256 is `04ad7d84f18a9f23f779a4271f71e57f3fba0b9c2a8b691e37f7c39e8ece887f`.
