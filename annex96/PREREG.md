@@ -1,0 +1,152 @@
+# Pre-registration: does AI add anything over MPC on the Annex 96 Common Exercise?
+
+Written on 2026-12-22, before any controller or scorer for this exercise existed and before the simulator was run on any month. Nothing above the line "Record of what was run" changes after this commit. What can only come from January is fixed in a dated addendum below that line, before February is opened, by procedures written here.
+
+## Question
+
+[IEA EBC Annex 96 Common Exercise 1](https://github.com/kkaspar10/annex96_common_exercise_1) (commit `28ab31e`) gives every participant the same 25 homes, each with solar, a battery and a heat pump. The job is to make the neighborhood's combined electricity demand follow a flat target for each day while the homes stay comfortable.
+
+The main question: **does a language model advising an MPC track the target measurably better than the same MPC alone, on a month neither was tuned on?**
+
+Two more come with it. How much does each step of conventional engineering buy, from the baseline to rules to MPC? And how much room does better information show is left?
+
+## What this is and is not
+
+- This is an independent run. The exercise's own timeline has passed, so this is not a submission.
+- The repository ships no scoring code, so the scorer is written here from the README's formulas. These numbers are not directly comparable to the participating groups' results.
+- Vermont only: January to train, February to test. Texas is not covered here. Its README names August and September while its notebook and target file use June and July.
+
+## What was known when this was written
+
+From the repository's instructions and source at that commit, and from January data only:
+
+- The repository carries its own CityLearn (2.3.1). Steps are hourly. January is steps 0 to 743 and February is 744 to 1415.
+- Each home takes two actions an hour: battery and heating heat pump. The homes are neural network models.
+- The target file holds one value per hour, constant within a day. The README defines it as the daily average of the baseline's combined load. It is not among the observations a controller is given by default.
+- The outdoor temperature forecasts match what happened 6, 12 and 24 hours later (mean error 0.15, 0.32 and 0.67 C in January). The solar forecasts have not been checked yet.
+- Nothing in the code computes NMBE, CV-RMSE or comfort exceedance hours.
+- The Vermont dataset has no price or carbon data.
+- In the first home's January data the heating setpoint ranges from 17.2 to 24.0 C. The README's comfort band is 20 to 24 C.
+- Battery and heat pump sizes are worked out from the month being simulated. February's will not be the same size as January's. By how much is not known. Solar size is fixed per home in the dataset.
+- Each home's solar generation is produced by the simulator from the yearly weather file, not read from the home's data file. That file is the real 2018 weather: its January rows match the hourly weather file on all 744 hours. So it holds February's real weather and is holdout data.
+- The simulator moves the clock forward and then applies the actions, so an action chosen at one hour lands in the next.
+- A home's net electricity is a signed sum. Nothing stops it going negative, and the neighborhood total adds the signed values.
+- The simulator reads each data file whole, whatever month is being simulated.
+- Batteries appear to start empty. That gets confirmed on the first January run.
+- "Baseline" is described three ways: the README (solar, no battery, deadband thermostat, no export), the quickstart notebook (a battery rule controller) and a second notebook (a PI temperature controller).
+
+What has been looked at outside January: once, on 2026-12-22, the target file was read across the whole year to count the hours that have a target in each month (January 744, February 672, March 1). Counts only. No February value from any file has been viewed, and no month has been simulated.
+
+## Lanes
+
+| Lane | Controller | What it answers |
+|---|---|---|
+| 1 | README baseline | What happens with no flexibility |
+| 2 | Rule based | What plain engineering gets |
+| 3 | MPC | What conventional optimization gets |
+| 4 | AI assisted MPC | Whether AI adds anything on top |
+| 5 | Perfect information MPC | How much room is left with everything known |
+
+- **Lane 1** is the README's description: solar, battery idle, thermostat control. Gate 4 decides which of the repository's thermostat controllers that is.
+- **Lane 2** is hand written rules with no optimizer.
+- **Lane 3** optimizes over a horizon using its own models of the homes, fitted on January data.
+- **Lane 4** is lane 3 with a language model called on a fixed schedule. The model can change only a registered list of the MPC's settings. It never commands a home directly.
+- **Lane 5** is lane 3's optimizer given two things lane 3 does not have: the real future (weather, loads, solar, targets) and the simulator's own home models. It is a perfect information and model benchmark. The gap between lanes 5 and 3 is the combined worth of both, and this design cannot split it between them. It is not a contestant and not a mathematical bound, since an optimizer can miss the best answer even with perfect information.
+
+## Same information for lanes 1 to 4
+
+- The observations the dataset turns on for each home.
+- The built in forecasts and nothing else about the future.
+- Equipment sizes, read from the simulator at the start of each run. Nothing is hardcoded from January.
+- The target: a day's target is released at the last step of the day before, which is the step whose action lands in that day's first hour. The first day's target is known at the start.
+- Not allowed: real future values, the simulator's own home models, or anything from February before the scoring run.
+- The first hour of any run happens before an action can land. It is identical in every lane and is scored.
+
+## Zero export
+
+The exercise says solar cannot be exported.
+
+- Every lane runs behind the same envelope. It limits a home's battery discharge to that home's net load in the latest observation. Because actions land an hour late, this works from an estimate and cannot be a guarantee.
+- The scorer floors each home's net electricity at zero before adding the homes up, so one home's surplus never cancels another's demand.
+- The scorer reports the surplus in home hours and in kWh, split into solar the controller could not have stopped and battery discharge it could have.
+
+## Scoring
+
+Hourly, with `y` the floored neighborhood total and `y_ref` the target:
+
+- For each day, from its 24 hours: `NMBE = mean(y - y_ref) / mean(y_ref) x 100` and `CV-RMSE = sqrt(mean((y - y_ref)^2)) / mean(y_ref) x 100`, as the README defines them.
+- **The deciding number is the mean of February's daily CV-RMSE values.** Lower is better.
+- Reported with it: every daily value, the median, the worst day and the daily NMBE values.
+- Also reported for every lane: peak demand and when it happened, daily peak to valley ratio (a day whose lowest hour is zero is recorded as undefined, and those days are counted), load factor, ramping, the change in total energy against lane 1, each home's share of the battery and heat pump activity, and each battery's charge at the start and end.
+- Cost and emissions are not reported. The dataset has no price or carbon data, and none will be invented.
+
+## Comfort
+
+An hour counts against a home when its indoor temperature is outside 20 to 24 C. Hours are counted per home, for every lane, lane 1 included. The share of all home hours outside the band is reported too, as the exercise asks.
+
+A lane meets the comfort condition only if **no home** has more than 7 such hours in the month beyond what it has under lane 1. That is about 1 percent of the month. A controller cannot give up a few homes to help the rest.
+
+## What counts as a win
+
+Lane A beats lane B when all three hold:
+
+1. A's deciding number is lower than B's by more than the margin.
+2. A's daily CV-RMSE is lower than B's on at least 19 of the 28 February days.
+3. A meets the comfort condition.
+
+**The margin** is 5 percent of B's deciding number. When lane 4 is one of the two, the margin is that or lane 4's January spread, whichever is larger. The spread is the highest minus the lowest deciding number across lane 4's January measurement runs. Those are fresh runs of the final frozen lane 4 configuration. Tuning runs do not count. The number of runs is fixed before the spread is measured, is at least three, and is the same number lane 4 gets in February. Every measurement run is included.
+
+**The day count**: 19 or more of 28 would happen by coin flip under 5 percent of the time if the days were independent. They are not fully independent, since weather carries over from day to day, so this is a guard against one freak day and not a formal test.
+
+- Lanes 1, 2, 3 and 5 are deterministic and run once.
+- Lane 4 runs a number of times fixed in the addendum. Every run is reported. Its deciding number and its daily values are the means over its runs, and the comfort condition has to hold in every run.
+- If a call to the language model times out or returns something invalid, it is retried once. If that fails too, the MPC runs on its plain lane 3 settings until the next scheduled call. Every such event is counted and reported per run. No run is thrown out for it.
+
+## Spending gate
+
+Lane 4 is the only lane that costs money. Before any is spent, lane 5 is compared with lane 3 on **January only**.
+
+- `Improvement = (CV3 - CV5) / CV3 x 100`, where CV3 and CV5 are the January means of daily CV-RMSE for lanes 3 and 5.
+- If the improvement is 10 or more, lane 4 is built and tuned on January.
+- If not, lane 4 is not run. The results will say "not tested, for cost". That is a spending decision. It is not evidence that AI cannot help.
+
+## Protecting February
+
+- Development uses January only copies of the data: the home files, the target file and the hourly weather file, cut to their 744 January rows.
+- The copies are made by a script that reads the January rows of each source file and stops. They are checked row for row against those same rows.
+- The yearly weather file is holdout data, and the simulator needs a full year of it to produce solar. The development copy keeps the January rows and overwrites every later row with January's rows repeated.
+- The original files are not loaded by the simulator before the scoring run, since it reads each file whole. They stay outside the development folder until then.
+- The code refuses to simulate any step past 743 unless it is started as the final scoring run.
+- February is scored once, in one session, from a commit named in the addendum. A rerun happens only after a crash and is written down here.
+
+## Fixed in the addendum, before February
+
+1. The January numbers the margin rule needs: each lane's January deciding number and, if lane 4 runs, its January spread.
+2. Lane 4's model, prompt, schedule, list of settings it may change, number of runs (at least three) and spending cap.
+3. The commit that February is scored from.
+
+Nothing in the addendum is a free choice about what counts as a win. Those rules are above.
+
+The addendum is committed, pushed and sent to the person who suggested this exercise before February is run.
+
+## Limits, stated now
+
+- One climate and one test month.
+- February's equipment differs in size from January's. If a lane does worse in February, weather and hardware cannot be separated. Both months' sizes are reported after scoring, and nothing is claimed about generalization beyond what they show.
+- The scorer is written by the same person who writes the controllers.
+- The homes are neural network models of homes, not homes.
+- The last January day's 24 hour forecasts describe February 1. That comes with the dataset.
+
+## Gates
+
+1. This file is committed and pushed before any code for this exercise.
+2. The scorer passes hand built test cases before any controller is scored.
+3. The January only copies match the January rows of the source files row for row.
+4. Baseline check: lane 1's January daily averages reproduce the January target file to within 1 percent on every day. Each candidate thermostat controller is tried, with and without the zero floor. The README's deadband thermostat with the per home zero floor is lane 1 if it passes. Any other passing setup needs a written reason and a dated public amendment to this file before work goes on. If none passes, development stops, the gap is investigated and written down here, and any change to the baseline is a dated public amendment. Runs without the floor are for diagnosis only. The scoring definition does not change.
+5. Lanes 1, 2, 3 and 5 are run on January and the spending gate is read.
+6. The addendum is committed, pushed and sent.
+7. February is scored once. In that same session January is also run from the original files and compared with the development January: equipment sizes and every hourly load. A mismatch is reported with the results. If it changes the baseline check, the spending decision or the win margin, the conclusions that depend on it are reported as inconclusive. February is not used to retune or to repeat the experiment.
+
+## Record of what was run
+
+Nothing yet.
