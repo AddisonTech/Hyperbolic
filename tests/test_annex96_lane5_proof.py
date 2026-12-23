@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 
@@ -48,6 +49,35 @@ def test_every_plan_that_was_tried_is_what_the_simulator_makes_of_it(hours):
     heating[0, 12] = 1.0 - heating[0, 12]  # another plan is not taken for this one
     assert not (prove.carried_out(env, heating, battery)[0] == indoor).all()
     assert fp.fingerprint(env) == before
+
+
+def test_every_quantity_is_counted_and_the_difference_without_rounding_is_kept_apart(tmp_path, monkeypatch):
+    path, plans = tmp_path / "one.jsonl", []
+    controller = lane5.Lane5(LAWS)
+    act = controller.act
+
+    def watched(shown):
+        tried = prove.Tried(controller.planner) if not plans else watched.tried
+        watched.tried, tried.plans = tried, []
+        out = act(shown)
+        plans.append(tried.plans)
+        return out
+
+    controller.act = watched
+    hs.run(controller, path, start=fakes.neighborhood)
+    monkeypatch.setattr(prove.runner, "start", fakes.neighborhood)
+    decisions = {step: plans[step] for step in (3, 9)}
+    tried = [p for step in decisions for p in decisions[step]]
+    with_battery = [p for p in tried if p[0] != "slope"]
+    assert 0 < len(with_battery) < len(tried)
+    found = prove.put_together([prove.against_the_simulator((path, {step: p})) for step, p in decisions.items()])
+    assert sum(found["plans"].values()) == len(tried)
+    assert found["plans_compared"] == {"indoor_c": len(tried), "battery_soc": len(with_battery),
+                                       "battery_kwh": len(with_battery)}
+    assert found["largest_difference_in_any_hour"] == {"indoor_c": 0.0, "battery_soc": 0.0, "battery_kwh": 0.0}
+    apart = found[prove.UNROUNDED]
+    lost = max(float(np.abs(p[5] - p[5].astype("float32")).max()) for p in with_battery)
+    assert apart["plans_compared"] == len(with_battery) and apart["largest_difference_in_any_hour"] == lost > 0.0
 
 
 def test_the_replay_repeats_a_recorded_run_and_notices_a_changed_one(tmp_path):

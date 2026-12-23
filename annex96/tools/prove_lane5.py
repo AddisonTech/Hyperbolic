@@ -15,7 +15,9 @@ stretch  The first hours of a real lane 5 run, twice at the same time, logged ou
          logged actions: the thermostat path, the candidates and the plans that measure slopes. The temperatures and
          charges the optimizer was told have to be the simulator's exactly, all 24 hours ahead. And where a candidate
          heats as the thermostat path does, its temperatures have to be that path's exactly.
-         No difference is rounded anywhere in this file.
+         The plans that measure slopes have no battery path, so only their temperatures are compared. Battery
+         electricity is put into 32 bits first, as the simulator keeps it. What that rounding takes away is reported
+         beside it and decides nothing. No other difference is rounded in this file.
 diagnostic  The first hours of the declared diagnostic run, twice at the same time, to see that it runs. Not lane 5 and
          not a result: no score is worked out, and all it says is how many decisions solved and whether the logs agree.
 """
@@ -53,6 +55,8 @@ FOLDER = harness.RUNS / "lane5_proof"
 AHEAD = (1, 6, 12, 24)  # hours ahead that are reported one by one. All of them are compared
 WORKERS = 10
 CHECKED = ("indoor_c", "battery_soc")  # what has to agree. The others are reported beside them
+IN_PLANS = (*CHECKED, "battery_kwh")  # what has to agree in a trial plan
+UNROUNDED = "battery_kwh_not_rounded"  # the plan's battery electricity in 64 bits against the simulator's 32
 
 
 # The replay
@@ -216,17 +220,19 @@ def against_the_simulator(job: tuple) -> dict:
         header = json.loads(next(f))
         columns, homes = header["home_columns"], len(header["homes"])
         rows = [dict(zip(columns, r)) for i, r in enumerate(map(json.loads, f)) if i % (homes + 1) < homes]
-    out = {"plans": {}, **{k: np.zeros(mpc.HORIZON) for k in (*CHECKED, "battery_kwh")}}
+    out = {"plans": {}, "compared": dict.fromkeys((*IN_PLANS, UNROUNDED), 0),
+           **{k: np.zeros(mpc.HORIZON) for k in (*IN_PLANS, UNROUNDED)}}
     for step in range(max(decisions) + 1):
         for kind, heating, battery, indoor, charge, energy in decisions.get(step, ()):
             real = carried_out(env, heating, battery)
             out["plans"][kind] = out["plans"].get(kind, 0) + 1
-            told = (indoor, charge, None if charge is None else energy.astype("float32"))
-            for what, mine, its in zip((*CHECKED, "battery_kwh"), told, real):
+            told = (indoor, charge, *((None, None) if charge is None else (energy.astype("float32"), energy)))
+            for what, mine, its in zip((*IN_PLANS, UNROUNDED), told, (*real, real[-1])):
                 if mine is not None:
                     if not np.isfinite(mine).all() or mine.shape != its.shape:
                         raise RuntimeError(f"step {step}: {what} of a plan is not a number for every hour")
                     out[what] = np.maximum(out[what], np.abs(mine - its).max(0))
+                    out["compared"][what] += 1
         now = rows[step * homes:(step + 1) * homes]
         env.step([[r["heating_action_applied" if a == harness.HEATING else "battery_action_applied"] for a in names]
                   for r, names in zip(now, env.action_names)])
@@ -237,13 +243,22 @@ def trial_plans(path: Path, plans: list) -> dict:
     """All the plans of the stretch, shared among processes by decision."""
     jobs = [(path, {step: plans[step] for step in range(i, len(plans), WORKERS)}) for i in range(WORKERS)]
     with ProcessPoolExecutor(max_workers=WORKERS) as pool:
-        found = list(pool.map(against_the_simulator, jobs))
+        return put_together(list(pool.map(against_the_simulator, jobs)))
+
+
+def put_together(found: list[dict]) -> dict:
+    """The shares of the plans as one. The difference without rounding is kept apart: nothing passes or fails by it."""
     kinds = sorted({k for f in found for k in f["plans"]})
-    most = {what: np.max([f[what] for f in found], 0) for what in (*CHECKED, "battery_kwh")}
+    most = {what: np.max([f[what] for f in found], 0) for what in (*IN_PLANS, UNROUNDED)}
+    compared = {what: sum(f["compared"][what] for f in found) for what in most}
+    ahead = {what: {str(h): float(v[h - 1]) for h in AHEAD} for what, v in most.items()}
     return {"plans": {k: sum(f["plans"].get(k, 0) for f in found) for k in kinds},
-            "largest_difference_by_hours_ahead": {
-                what: {str(h): float(v[h - 1]) for h in AHEAD} for what, v in most.items()},
-            "largest_difference_in_any_hour": {what: float(v.max()) for what, v in most.items()}}
+            "plans_compared": {what: compared[what] for what in IN_PLANS},
+            "largest_difference_by_hours_ahead": {what: ahead[what] for what in IN_PLANS},
+            "largest_difference_in_any_hour": {what: float(most[what].max()) for what in IN_PLANS},
+            UNROUNDED: {"plans_compared": compared[UNROUNDED],
+                        "largest_difference_by_hours_ahead": ahead[UNROUNDED],
+                        "largest_difference_in_any_hour": float(most[UNROUNDED].max())}}
 
 
 def stretch(name: str) -> dict:
