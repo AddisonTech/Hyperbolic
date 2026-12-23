@@ -44,7 +44,7 @@ def test_the_diagnostic_run_is_lane_3_with_only_the_future_replaced(tmp_path):
         assert (getattr(view, name) == getattr(same, name)).all()
     assert type(view.temperature) is lane3.Temperature and type(view.battery) is lane3.Battery
     home = env.buildings[1]
-    assert (view.other[1] == np.array(home.load[1:25])).all()
+    assert view.other[1] == pytest.approx(np.array(home.load[1:25]) + home.cooling_electricity_consumption[1:25])
     assert view.solar[1] == pytest.approx(-home.solar_generation[1:25])
     assert view.target.tolist() == [5.0] * 23 + [6.0] and view.released.all()
     assert not (view.other == same.other).all()

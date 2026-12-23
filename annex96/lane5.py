@@ -84,7 +84,8 @@ class Home:
         if heat is None:
             heat = np.float32(pump.get_max_output_power(outdoor, heating=True,
                                                         max_electric_power=heating_action * pump.nominal_power))
-        pump.update_electricity_consumption(max(0.0, pump.get_input_power(heat, outdoor, heating=True)))
+        given = min(heat, pump.get_max_output_power(outdoor, heating=True, max_electric_power=math.inf))
+        pump.update_electricity_consumption(max(0.0, pump.get_input_power(given, outdoor, heating=True)))
 
         row = inputs.tolist()
         row[self.heat_at] = self.scaled(self.heat_at, heat)

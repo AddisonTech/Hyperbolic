@@ -31,6 +31,14 @@ def test_only_lane_5_and_the_diagnostic_run_get_information():
     assert future.models is None and future.inputs is None
 
 
+def test_what_a_device_cannot_give_is_capped_before_anyone_is_told():
+    """As in the simulator: the network and the meter get the cooling that was delivered, not the demand."""
+    future = hs.lane_5_information(fakes.neighborhood(), LANE_5)
+    cold = future.inputs[0, :, fakes.INPUTS.index("cooling_demand")] * 10
+    assert cold[[2, 3, 10]] == pytest.approx([0.0, 2.0, 2.0])
+    assert future.other[0, 3] - fakes.neighborhood().buildings[0].load[3] == pytest.approx(0.5)
+
+
 @pytest.mark.parametrize("name", ["lane1.py", "lane2.py", "lane3.py", "mpc.py"])
 def test_no_other_lane_and_not_the_optimizer_names_the_information(name):
     text = (ROOT / "annex96" / name).read_text()

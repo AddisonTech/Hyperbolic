@@ -97,6 +97,19 @@ class HeatPump(Clocked):
         self.electricity_consumption[self.time_step] += used
 
 
+class Plain(Clocked):
+    """A device with one efficiency and a highest power, for cooling and hot water."""
+
+    def __init__(self, efficiency, nominal_power):
+        self.efficiency, self.nominal_power = efficiency, nominal_power
+
+    def get_max_output_power(self, *weather, max_electric_power, **mode):
+        return min(max_electric_power, self.nominal_power) * self.efficiency
+
+    def get_input_power(self, output, *weather, **mode):
+        return output / self.efficiency
+
+
 class Home(FakeHome):
     """The physics is written out here a second time, apart from lane5.py."""
 
@@ -107,8 +120,7 @@ class Home(FakeHome):
         self.electrical_storage, self.heating_device = self.store, self.pump
         self.dynamics = Network(seed)
         self.pv = SimpleNamespace(nominal_power=solar_peak, get_generation=lambda per_kw: per_kw * solar_peak)
-        self.dhw_device = SimpleNamespace(get_input_power=lambda heat: heat / 0.8)
-        self.cooling_device = SimpleNamespace(get_input_power=lambda cold, outdoor, heating: cold / 4.0)
+        self.dhw_device, self.cooling_device = Plain(0.8, 5.0), Plain(4.0, 0.5)
         sun = np.maximum(np.sin((hours % 24 - 6) / 12 * np.pi), 0)
         self.weather = SimpleNamespace(
             outdoor_dry_bulb_temperature=(-5.0 + hours % 24 / 4).astype("float32"),
@@ -116,12 +128,15 @@ class Home(FakeHome):
             diffuse_solar_irradiance=(100 * sun).astype("float32"))
         self.energy_simulation = SimpleNamespace(
             month=np.ones(steps, int), day_type=hours // 24 % 7 + 1, hour=hours % 24 + 1,
-            cooling_demand=np.zeros(steps, "float32"), occupant_count=(hours % 3).astype("float32"),
+            cooling_demand=np.where(hours % 7 == 3, 3.0, 0.0).astype("float32"), occupant_count=(hours % 3).astype("float32"),
             hvac_mode=np.full(steps, 3), heating_demand=(2 + hours % 4).astype("float32"),
             indoor_dry_bulb_temperature=(20.5 + hours % 5 / 10).astype("float32"),
             indoor_dry_bulb_temperature_heating_set_point=np.full(steps, 21.0, "float32"),
             non_shiftable_load=np.array(self.load, "float32"), dhw_demand=np.zeros(steps, "float32"),
             solar_generation=sun.astype("float32"))
+        # The unit gives at most 2 of the 3 asked for, for 0.5 of electricity. The network is told 2.
+        self.cold = np.minimum(self.energy_simulation.cooling_demand, 2.0)
+        self.cooling_electricity_consumption = self.cold / 4
         self.solar_generation = -sun.astype("float32") * solar_peak
         self.indoor = self.energy_simulation.indoor_dry_bulb_temperature
         self.heat = self.pump.electricity_consumption
@@ -135,7 +150,8 @@ class Home(FakeHome):
         return {"hour": range(1, 25), "day_type": range(1, 8), "month": range(1, 13)}
 
     def meter(self, t):
-        self.net_electricity_consumption[t] = self.load[t] + self.battery[t] + self.heat[t] + self.solar_generation[t]
+        self.net_electricity_consumption[t] = (self.load[t] + self.battery[t] + self.heat[t]
+                                               + self.solar_generation[t] + self.cooling_electricity_consumption[t])
 
     def land(self, t, battery, heating):
         if not t:
@@ -150,7 +166,7 @@ class Home(FakeHome):
         self.pump.electricity_consumption[t] = data.heating_demand[t] / self.pump.get_cop(outdoor, True)
         turns = [f(2 * math.pi * v / top) for v, top in ((1, 12), (data.day_type[t], 7), (data.hour[t], 24))
                  for f in (math.sin, math.cos)]
-        row = [*turns, 0.0, data.heating_demand[t], self.weather.direct_solar_irradiance[t],
+        row = [*turns, self.cold[t], data.heating_demand[t], self.weather.direct_solar_irradiance[t],
                self.weather.diffuse_solar_irradiance[t], outdoor, data.occupant_count[t], self.indoor[t]]
         network._model_input = [w[1:] + [(v - low) / (high - low)] for w, v, low, high in
                                 zip(network._model_input, row, LOW, HIGH)]
@@ -171,7 +187,7 @@ class Home(FakeHome):
         return [t % 24 + 1, outdoor[t], later(outdoor, 6), sun[t], later(sun, 6), self.indoor[t],
                 self.energy_simulation.indoor_dry_bulb_temperature_heating_set_point[t], -self.solar_generation[t],
                 self.store.soc[t], self.net_electricity_consumption[t], self.battery[t], self.heat[t], self.load[t],
-                0.0, 0.0, self.energy_simulation.heating_demand[t], later(outdoor, 12), later(outdoor, 24),
+                0.0, self.cooling_electricity_consumption[t], self.energy_simulation.heating_demand[t], later(outdoor, 12), later(outdoor, 24),
                 later(sun, 12), later(sun, 24)]
 
 

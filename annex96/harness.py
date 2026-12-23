@@ -183,6 +183,20 @@ def periodic_encoder():
     return PeriodicNormalization
 
 
+def carried_out(device, demand: np.ndarray, outdoor: np.ndarray | None = None, **mode) -> tuple:
+    """What a device gives and the electricity it takes for a fixed demand, hour by hour in the simulator's own steps
+    and precision. From step 1 on it caps what is given at the device's power, and passes the capped number on."""
+    fresh = copy.deepcopy(device)
+    fresh.next_time_step()  # an hour in which it has not used anything yet
+    given, used = demand.copy(), np.zeros_like(demand)
+    for t, wanted in enumerate(demand):
+        weather = () if outdoor is None else (outdoor[t],)
+        if t:
+            wanted = min(wanted, fresh.get_max_output_power(*weather, **mode, max_electric_power=np.inf))
+        given[t], used[t] = wanted, max(0.0, fresh.get_input_power(wanted, *weather, **mode))
+    return given, used
+
+
 def network_inputs(building, series: Mapping[str, np.ndarray]) -> np.ndarray:
     """Steps x the network's inputs, scaled as the simulator scales them. Heat and indoor temperature come out empty:
     they depend on the actions."""
@@ -233,17 +247,18 @@ def lane_5_information(env, controller) -> Lane5Information | None:
             "indoor_dry_bulb_temperature_heating_set_point", "non_shiftable_load", "dhw_demand")}
         if not np.isin(own["hvac_mode"], (2, 3)).all():
             raise RuntimeError(f"{b.name}: there are hours in which its heating is switched off")
-        heat = own[HEAT_INPUT][:WARM_UP_STEPS + 1]
+        cold, cooling = carried_out(b.cooling_device, own["cooling_demand"], outdoor, heating=False)
+        heat, heating = carried_out(b.heating_device, own[HEAT_INPUT][:WARM_UP_STEPS + 1], outdoor, heating=True)
+        _, hot_water = carried_out(b.dhw_device, own["dhw_demand"])
         rows.append({
-            "other": (own["non_shiftable_load"].astype(float) + b.dhw_device.get_input_power(own["dhw_demand"])
-                      + b.cooling_device.get_input_power(own["cooling_demand"], outdoor, heating=False)),
+            "other": own["non_shiftable_load"].astype(float) + hot_water + cooling,
             "solar": -series("solar", b.pv.get_generation(data.solar_generation)[:steps] * -1).astype(float) + 0.0,
             "setpoint": own["indoor_dry_bulb_temperature_heating_set_point"].astype(float),
             "warm_up_heat": heat,
-            "warm_up_electricity": b.heating_device.get_input_power(heat, outdoor[:len(heat)], heating=True),
+            "warm_up_electricity": heating,
             "warm_up_indoor": own[INDOOR_INPUT][:WARM_UP_STEPS],
-            "inputs": network_inputs(b, {**weather, **{n: own[n] for n in (
-                "month", "day_type", "hour", "cooling_demand", "occupant_count")}}),
+            "inputs": network_inputs(b, {**weather, "cooling_demand": cold, **{n: own[n] for n in (
+                "month", "day_type", "hour", "occupant_count")}}),
         })
     table = {name: np.stack([r[name] for r in rows]) for name in rows[0]}
     models = tuple(HomeModels(*copy.deepcopy((b.dynamics, b.heating_device, b.electrical_storage)))
