@@ -8,8 +8,8 @@ sizes of zero, since the simulator's own models are not wrong.
 Two sets of copies are kept apart:
 
   - the lasting ones, one Home a home. They start at step 0 and are moved forward once an hour, with the action that
-    was taken. They are never read again from the simulator. Each hour they are compared with what the lane is shown,
-    and a difference over TOLERANCE stops the run
+    was taken. They are never read again from the simulator. Each hour, the last one included, they are compared with
+    what the lane is shown, and a difference over TOLERANCE stops the run
   - the trial ones, copies of those copies. Every plan the optimizer tries runs on them
 
 The information holds the whole run. The optimizer is handed only the hours inside its horizon.
@@ -211,7 +211,7 @@ class Lane5:
         self.planner.start(info)
         self.homes = [Home(m, t) for m, t in zip(future.models, future.warm_up_indoor[:, 0])]
         self.trials = copy.deepcopy([(h.network, h.battery) for h in self.homes])
-        self.now, self.largest_difference = 0, {"indoor_c": 0.0, "battery_soc": 0.0}
+        self.now, self.hours_compared, self.largest_difference = 0, 0, {"indoor_c": 0.0, "battery_soc": 0.0}
 
     def act(self, shown) -> Decision:
         if shown.step:
@@ -221,6 +221,14 @@ class Lane5:
         self.taken = ({h: envelope(decision.battery[h], shown.observations[h], self.equipment[h]) for h in self.names},
                       {h: min(max(decision.heating[h], 0.0), 1.0) for h in self.names})
         return decision
+
+    def finish(self, shown) -> dict:
+        """The last hour, in which the last action has landed and nothing is left to decide. Returns what the copies
+        were compared with over the run and by how much they were off."""
+        self.advance(*self.taken)
+        self.compare(shown)
+        return {"hours_compared": self.hours_compared, "homes": len(self.names),
+                "largest_difference": dict(self.largest_difference), "tolerance": TOLERANCE}
 
     def advance(self, battery: Mapping[str, float], heating: Mapping[str, float]) -> None:
         """Move the lasting copies into the next hour with the actions that were taken."""
@@ -243,6 +251,7 @@ class Lane5:
                 self.largest_difference[what] = max(self.largest_difference[what], gap)
                 if not gap <= TOLERANCE:
                     raise RuntimeError(f"step {self.now}, {name}: lane 5's {what} is off by {gap}")
+        self.hours_compared += 1
 
     def view(self, now: int) -> View:
         """The hours inside the horizon, copied out, and nothing past them."""

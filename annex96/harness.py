@@ -10,6 +10,8 @@ is an object with
     needs_thermostat     True to be shown the organizers' thermostat's request each hour
     start(info)          called once with a RunInfo
     act(shown)           called at steps 0 to N-2 with a Shown, returns a Decision
+    finish(shown)        only if the controller has it: called at step N-1, where nothing is left to decide. Returns a
+                         dict of what it checked over the run
 
 It gets plain numbers, strings and dicts, copied fresh each hour, and never the environment or anything holding it.
 
@@ -57,6 +59,7 @@ What the harness enforces:
 
 A run writes two files: the log, which is the same bytes every time a deterministic lane is run, and beside it a timing
 file with the optimizer's solve time each hour. Clock times differ from run to run, so they are kept out of the log.
+What a controller's finish() returns goes to a third file, with the hash of the log it belongs to.
 """
 
 from __future__ import annotations
@@ -396,6 +399,11 @@ def timing_path(path: Path) -> Path:
     return path.with_suffix(".timing" + path.suffix)
 
 
+def check_path(path: Path) -> Path:
+    """What a controller checked over its run, beside the log: lane5_a.jsonl has lane5_a.check.json."""
+    return path.with_suffix(".check.json")
+
+
 class Log:
     """One JSON value a line: the header, then each hour's homes in order and the neighborhood.
 
@@ -452,6 +460,7 @@ def run(controller, path: Path, *, run_number: int = 1, official: bool = False, 
     timing = Log(timing_path(path), {"log": path.name, "columns": list(TIMING_COLUMNS)})
     controller.start(RunInfo(homes, steps, {h: dict(e) for h, e in equipment.items()},
                              lane_5_information(env, controller)))
+    checks = None
     try:
         for now in range(steps):
             if env.time_step != now:
@@ -460,8 +469,10 @@ def run(controller, path: Path, *, run_number: int = 1, official: bool = False, 
             row = {h: {**state[h], "step": now, "day": day_of(now), "hour": now % scorer.HOURS + 1, "home": h}
                    for h in homes}
             events, solve_seconds, days_shown = {}, None, f"1-{day_of(min(now + 1, steps - 1))}"
+            seen = {h: {n: float(v) for n, v in zip(names[i], raw[i])} for i, h in enumerate(homes)}
+            if now == steps - 1 and hasattr(controller, "finish"):
+                checks = controller.finish(Shown(now, {h: dict(o) for h, o in seen.items()}, {}))  # no next target
             if now < steps - 1:
-                seen = {h: {n: float(v) for n, v in zip(names[i], raw[i])} for i, h in enumerate(homes)}
                 asked = None
                 if thermostat is not None:
                     heat = thermostat.predict(raw, deterministic=True)
@@ -500,6 +511,10 @@ def run(controller, path: Path, *, run_number: int = 1, official: bool = False, 
               "clean_tree": clean, "equipment": equipment, **live, "score": score(live)}
     if official and score(read_log(path)) != result["score"]:
         raise RuntimeError(f"{path.name}: the score rebuilt from the log is not the live score")
+    if checks is not None:
+        result["checks"] = {"log": path.name, "log_sha256": result["sha256"], **checks}
+        with open(check_path(path), "x", encoding="ascii", newline="\n") as f:
+            f.write(json.dumps(result["checks"], indent=2, allow_nan=False) + "\n")
     return {**result, "seconds": time.perf_counter() - began}
 
 

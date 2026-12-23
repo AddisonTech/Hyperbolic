@@ -226,8 +226,46 @@ def test_a_trial_gives_what_the_lasting_copies_then_do(hours):
 
 # Whole runs
 
+class Glued(lane5.Lane5):
+    """Lane 5's copies and checks on idle batteries and the thermostat's heating, for tests that need no plan."""
+
+    def begin(self, info):
+        super().begin(info)
+        self.planner.decide = lambda shown, view: hs.Decision(dict.fromkeys(self.names, 0.0), dict(shown.thermostat))
+
+
+@pytest.mark.parametrize("what, gap", [("indoor", 1e-3), ("soc", 1e-3)])
+def test_the_last_hour_is_compared_too_although_nothing_is_decided_in_it(tmp_path, what, gap):
+    def start(last=None):
+        env = fakes.neighborhood()
+        step = env.step
+
+        def stepped(actions):
+            out = step(actions)
+            if env.time_step == last:
+                home = env.buildings[1]
+                (home.indoor if what == "indoor" else home.store.soc)[last] += gap
+                return ([list(map(float, b.observe(last))) for b in env.buildings], *out[1:])
+            return out
+
+        env.step = stepped
+        return env
+
+    made = hs.run(Glued(LAWS), tmp_path / "good.jsonl", start=start)
+    assert made["checks"]["hours_compared"] == 48 and made["checks"]["homes"] == 2
+    with pytest.raises(RuntimeError, match="step 47, b: .* is off by"):
+        hs.run(Glued(LAWS), tmp_path / "bad.jsonl", start=lambda: start(47))
+    assert not hs.check_path(tmp_path / "bad.jsonl").exists()
+    with pytest.raises(ValueError):  # and the log it leaves is not a whole one
+        hs.read_log(tmp_path / "bad.jsonl")
+
+
 def test_a_run_through_the_harness_twice_the_same_with_nothing_cut(tmp_path):
     results = [hs.run(lane5.Lane5(LAWS), tmp_path / f"{x}.jsonl", start=fakes.neighborhood) for x in "ab"]
+    for r in results:
+        assert json.loads(hs.check_path(r["path"]).read_text()) == {
+            "log": r["path"].name, "log_sha256": r["sha256"], "hours_compared": 48, "homes": 2,
+            "largest_difference": {"indoor_c": 0.0, "battery_soc": 0.0}, "tolerance": 1e-6}
     assert results[0]["path"].read_bytes() == results[1]["path"].read_bytes()
     log = hs.read_log(results[0]["path"])
     assert log["header"]["lane"] == 5
