@@ -428,3 +428,40 @@ Lane 3's fitted models, frozen settings, error margins and safeguards, with only
 - **It does not show that AI will help.** The gate says that lane 4 is worth its cost to test. Lane 4 will not have the real future, and with lane 3's own models the real future alone took the number from 11.44 to 3.69.
 - **The comfort condition counts hours and not depth.** Under lane 5, home 376570 fell from 20.8 C to -3.1 C in one hour. The thermostat itself asked for no heat in that hour, and the optimizer's comfort limit follows the thermostat's path, so the plan was not charged for it. A real house does not cool like that. It is how the simulator's network for that home behaves.
 - This is January, the month lane 3 was tuned on. February has not been opened.
+
+### 2026-12-23: Gate 5, second part, corrections to the record of lane 5's proofs
+
+A review found that the entry above says more about lane 5's proofs than they had shown, and that one of them could no longer be repeated. **No lane result, frozen setting or spending gate number changed.** No lane was run again. `lane5.py`, `mpc.py`, `lane3.py`, `harness.py` and `january_results.json` are unchanged. Only the proof tool, its tests and `lane5_proof.json` changed. The replay and the stretch were run again, both from the clean commit `6e424f6`, and both passed. Every difference that was 0.0 before is still 0.0.
+
+#### How many trial plans were compared
+
+The entry above says that temperature, charge and battery electricity were the same for all 2,799 plans. That holds for temperature only. The 2,000 plans that measure slopes have no battery path, so there is nothing to compare for the battery. The tool now counts what it compares:
+
+| Compared in all 24 hours ahead | Plans | Largest difference |
+|---|---|---|
+| Indoor temperature | 2,799 | 0.0 |
+| Battery charge | 799 | 0.0 |
+| Battery electricity, plan rounded to 32 bits | 799 | 0.0 |
+| Battery electricity, plan not rounded | 799 | 0.0000002384185791015625 kWh |
+
+- The 799 are the 759 candidates and the 40 thermostat paths.
+- **Trial plans are carried out for the first of the two stretch runs only.** This was so before as well. The two runs' logs are identical.
+
+#### Battery electricity was compared after rounding
+
+- The tool rounds the plan's battery electricity to 32 bits before it compares. The entry above did not say so. The 0.0 for battery electricity is the difference after that rounding.
+- Without the rounding the largest difference is 2.384185791015625e-07 kWh. This is a new measurement. It is reported beside the other and decides nothing.
+- **Cause.** The simulator stores battery electricity in 32 bits, and the plan holds it in 64. Rounded to 32 bits, every plan is the simulator's number exactly, so all of the difference is that rounding. The largest is exactly 2 to the power of -22, the most that rounding to 32 bits can take from a number between 4 and 8.
+
+#### The last sent plan was not compared
+
+- In each stretch run the tool stopped at step 40 before it compared the plan sent by the 40th decision with what happened. So 39 sent plans were compared in each run, not 40.
+- The tool now compares all 40 in each run, and stops with an error if any is missing. The largest difference is 0.0 in temperature and in charge.
+- Apart from the header, the log of the new stretch is the same as that of the one before.
+
+#### The replay could not be repeated
+
+- The replay checked its two logs, those of lanes 1 and 2 of the first part, against the hashes in `january_results.json`. That file now holds the hashes of the official runs of the second part, so the tool refused the logs.
+- The hashes of the first part's logs are now written in the tool, where the results file cannot overwrite them. The logs are the same ones as before. The replay was run again: 0.0 in all 25 homes and 744 hours, for both lanes.
+
+The two records that the new ones replaced are kept in `lane5_proof.json` under `earlier`. All earlier logs are kept.
