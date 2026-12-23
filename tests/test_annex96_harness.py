@@ -168,7 +168,7 @@ def test_every_log_has_the_same_shape(tmp_path):
     assert (header["lane"], header["run"], header["code_commit"], header["clean_tree"]) == (2, 3, "c" * 40, True)
     assert header["settings"] == {"made_up": 1.5} and header["equipment"]["b"]["battery_charge_at_start"] == 0.5
     assert len(lines) == 1 + 48 * 3
-    assert {len(r) for r in lines[1:] if len(r) == len(header["hour_columns"])} == {12}
+    assert {len(r) for r in lines[1:] if len(r) == len(header["hour_columns"])} == {11}
     hour = dict(zip(header["hour_columns"], lines[3]))
     assert hour["target_days_shown"] == "1-1" and hour["target_kwh"] == 10.0
     assert all(hour[c] is None for c in hs.EVENT_COLUMNS)  # there, and empty for lanes without them
@@ -176,14 +176,24 @@ def test_every_log_has_the_same_shape(tmp_path):
     assert last["battery_action_applied"] is None and last["obs_hour"] is None and last["net_kwh"] is not None
 
 
-def test_events_reach_the_log(tmp_path):
+def test_events_reach_the_log_and_solve_times_only_the_timing_file(tmp_path):
     class Solver(Probe):
+        def __init__(self, seconds):
+            super().__init__()
+            self.seconds = seconds
+
         def act(self, shown):
             d = super().act(shown)
-            return hs.Decision(d.battery, d.heating, {"solve_status": "optimal", "solve_seconds": 0.25})
+            return hs.Decision(d.battery, d.heating, {"solve_status": "optimal"}, self.seconds)
 
-    rows = hs.read_log(run(Solver(), tmp_path)[0]["path"])["hour_rows"]
-    assert rows[0]["solve_status"] == "optimal" and rows[0]["solve_seconds"] == 0.25 and rows[-1]["solve_status"] is None
+    fast, slow = (run(Solver(s), tmp_path, name=f"{s}.jsonl")[0] for s in (0.25, 7.5))
+    rows = hs.read_log(fast["path"])["hour_rows"]
+    assert rows[0]["solve_status"] == "optimal" and rows[-1]["solve_status"] is None
+    # The clock does not touch the log. It is all in the file beside it, one row an hour.
+    assert fast["sha256"] == slow["sha256"] and "seconds" not in fast["path"].read_text()
+    header, *times = [json.loads(line) for line in (tmp_path / "7.5.timing.jsonl").read_text().splitlines()]
+    assert header == {"log": "7.5.jsonl", "columns": ["step", "solve_seconds"]}
+    assert times == [[t, 7.5] for t in range(47)] + [[47, None]]
 
 
 @pytest.mark.parametrize("battery, heating, message", [

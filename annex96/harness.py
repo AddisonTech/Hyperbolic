@@ -47,10 +47,16 @@ What the harness enforces:
   - the target of a day is shown from the last step of the day before, and no later target. The first day's is known
     at the start
   - the zero export envelope, after the controller and before the simulator: a home's battery may discharge at most
-    the home's net load in the latest observation. Net load here is load less solar, WITHOUT the battery's own part.
-    With it, a battery that charged in the last hour could discharge into a surplus
+    the home's net load in the latest observation. This is a reading of a locked sentence in PREREG.md, the same for
+    every lane: net load is the home's load less its solar, WITHOUT the battery's own part. Reason: the meter reading
+    includes what the battery just did. After an hour of charging it is higher than what the home needs, and a limit
+    taken from it would let the battery discharge into a surplus. After an hour of discharging it is lower, and the
+    limit would stop a discharge the home can use
   - actions outside the limits above are cut to them, and an action that is not a finite number stops the run
   - step 0 has no action in any lane and is scored
+
+A run writes two files: the log, which is the same bytes every time a deterministic lane is run, and beside it a timing
+file with the optimizer's solve time each hour. Clock times differ from run to run, so they are kept out of the log.
 """
 
 from __future__ import annotations
@@ -81,7 +87,7 @@ ENVIRONMENT = HERE / "environment.txt"
 BATTERY, HEATING = "electrical_storage", "heating_device"
 THERMOSTAT_KP, THERMOSTAT_KI = 0.01, 0.05  # lane 1, fixed by Amendment 1
 WARM_UP_STEPS = 14  # heating actions that land in steps 1 to 14 have no effect
-LOG_FORMAT = 1
+LOG_FORMAT = 2  # 1 had solve_seconds in the log
 
 HOME_COLUMNS = (
     "step", "day", "hour", "home", "indoor_c", "heating_setpoint_c", "outdoor_c", "battery_soc", "battery_kwh",
@@ -90,8 +96,9 @@ HOME_COLUMNS = (
     "shown_thermostat_heating")
 HOUR_COLUMNS = (
     "step", "day", "hour", "floored_kwh", "signed_kwh", "target_kwh", "target_days_shown",
-    "solve_status", "solve_seconds", "ai_recommendation", "ai_accepted_change", "ai_fallback")
+    "solve_status", "ai_recommendation", "ai_accepted_change", "ai_fallback")
 EVENT_COLUMNS = HOUR_COLUMNS[7:]
+TIMING_COLUMNS = ("step", "solve_seconds")
 NOTES = (
     "Energy is kWh in the hour. An action in a row was chosen in that hour, from what that row shows, and lands in "
     "the next hour. Columns starting with obs_ are the observations the controller was shown. The last hour has no "
@@ -126,6 +133,7 @@ class Decision:
     battery: Mapping[str, float]
     heating: Mapping[str, float]
     events: Mapping[str, Any] = field(default_factory=dict)  # keys from EVENT_COLUMNS
+    solve_seconds: float | None = None  # goes to the timing file
 
 
 def lane_5_information(env, controller) -> None:
@@ -258,6 +266,11 @@ def live_run(env) -> dict:
     }
 
 
+def timing_path(path: Path) -> Path:
+    """The timing file beside a log: lane3_a.jsonl has lane3_a.timing.jsonl."""
+    return path.with_suffix(".timing" + path.suffix)
+
+
 class Log:
     """One JSON value a line: the header, then each hour's homes in order and the neighborhood.
 
@@ -311,6 +324,7 @@ def run(controller, path: Path, *, run_number: int = 1, official: bool = False, 
         "python": platform.python_version(), "packages": packages, "packages_match_environment_txt": True,
         "steps": steps, "homes": list(homes), "equipment": equipment, "notes": NOTES,
         "home_columns": list(home_columns), "hour_columns": list(HOUR_COLUMNS)})
+    timing = Log(timing_path(path), {"log": path.name, "columns": list(TIMING_COLUMNS)})
     controller.start(RunInfo(homes, steps, {h: dict(e) for h, e in equipment.items()},
                              lane_5_information(env, controller)))
     try:
@@ -320,7 +334,7 @@ def run(controller, path: Path, *, run_number: int = 1, official: bool = False, 
             state = {b.name: home_state(b, now) for b in buildings}
             row = {h: {**state[h], "step": now, "day": day_of(now), "hour": now % scorer.HOURS + 1, "home": h}
                    for h in homes}
-            events, days_shown = {}, f"1-{day_of(min(now + 1, steps - 1))}"
+            events, solve_seconds, days_shown = {}, None, f"1-{day_of(min(now + 1, steps - 1))}"
             if now < steps - 1:
                 seen = {h: {n: float(v) for n, v in zip(names[i], raw[i])} for i, h in enumerate(homes)}
                 asked = None
@@ -331,7 +345,7 @@ def run(controller, path: Path, *, run_number: int = 1, official: bool = False, 
                                                 released_targets(target, now), None if asked is None else dict(asked)))
                 battery = checked(decision.battery, homes, "battery")
                 heating = checked(decision.heating, homes, "heating")
-                events = dict(decision.events)
+                events, solve_seconds = dict(decision.events), decision.solve_seconds
                 if set(events) - set(EVENT_COLUMNS):
                     raise ValueError(f"unknown events: {sorted(set(events) - set(EVENT_COLUMNS))}")
                 actions = []
@@ -350,10 +364,12 @@ def run(controller, path: Path, *, run_number: int = 1, official: bool = False, 
                     "signed_kwh": math.fsum(state[h]["net_kwh"] for h in homes),
                     "target_kwh": target[now], "target_days_shown": days_shown, **events}
             log.write([hour.get(c) for c in HOUR_COLUMNS])
+            timing.write([now, solve_seconds])
             if now < steps - 1:
                 raw, _, _, _, _ = env.step(actions)
     finally:
         log.close()
+        timing.close()
     live = live_run(env)
     result = {"path": path, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "code_commit": commit,
               "clean_tree": clean, "equipment": equipment, **live, "score": score(live)}
