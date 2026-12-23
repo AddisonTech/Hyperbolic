@@ -285,3 +285,53 @@ Numbers are from `tools/lane1_check.py`, run on the January copies on this machi
 - On 2026-12-22 the organizers' run files (`outputs` folder in commit `309b49d`) were read on a second machine, the first 744 rows of each file, by a reader that stops there. Those files also hold February rows. No February value was kept or viewed. Those files are off limits from here on.
 - On that second machine, exploratory January runs were made of both thermostat controllers, with default and organizers' gains, battery idle and on its default schedule, plus two checks that are not evidence: the December sizing code on January copies, and one solar multiplier fitted to the target. None was used to choose anything except to confirm the organizers' gains.
 - The evidence file holds the January rows of the organizers' run (25 homes, 744 hours). It is not in this repository. Its SHA-256 is `04ad7d84f18a9f23f779a4271f71e57f3fba0b9c2a8b691e37f7c39e8ece887f`.
+
+### 2026-12-22: Gate 5, first part, lanes 1 and 2 on January
+
+Gate 5 is not finished until lanes 3 and 5 are run. The spending gate has not been read. Every number for lanes 1 and 2 is in `january_results.json`, worked out from the hourly logs. The logs stay outside this repository.
+
+#### What was built
+
+- `harness.py` runs every lane. It is the only code a lane needs to reach the simulator. It gives a controller plain data, releases each day's target at the last step of the day before, applies the zero export envelope, and logs every home and hour. The score rebuilt from a log is the score of the live run.
+- Solve times go to a separate file beside each log, because clock times differ from run to run. The log keeps the solve status. The check that two runs give identical bytes covers the log only.
+- **How the envelope sentence is read.** "That home's net load in the latest observation" is taken as the home's load less its solar, without the battery's own part, for every lane. Reason: the meter reading includes what the battery just did. After an hour of charging it is higher than what the home needs, and a limit taken from it would let the battery discharge into a surplus. After an hour of discharging it is lower, and the limit would stop a discharge the home can use.
+
+#### Lane 1
+
+It came out the same through the harness: every number in `lane1_january.json` is reproduced, the deciding number is 35.83, and two official runs gave identical logs.
+
+#### Lane 2, tuning
+
+- Lane 2 is hand written rules with six tunable numbers and no optimizer. How it estimates the next hour's load was chosen by comparing options on lane 1's January log.
+- **First 40 runs: none met the comfort condition.** Their deciding numbers ran from 12.44 to 19.84. The worst home had from 20 to 73 more hours outside the band than under lane 1, where 7 are allowed. Only five homes ever failed (20199, 245723, 376570, 481052 and 525859), between 2 and 5 of them in each run.
+- **Why.** Mostly added heat pushed them above 24 C. That side was the larger one in 144 of the 156 failures, and every run had a failing home with more than 7 extra hours above 24 C. These five homes also have the largest one hour temperature rises under lane 1, from 10.1 to 23.6 C. No other home rises more than 8.4 C.
+- **The jump rule was designed after seeing those January failures.** Once a home's indoor temperature has risen more than a set number of degrees in one hour, it gets no added heat for the rest of the run. The rule uses only that home's own temperatures in that run, and names no home. The limits to try were picked by looking at when homes first jump in the first 40 logs. The limit took the place of the largest share of heating that easing can take away, now fixed at 0.5, so there are still six numbers.
+- **I raised the tuning limit from 40 to 60 runs** after seeing the first 40, to try the new rule. The 20 added settings were committed before any of them was run. The rule for the setting kept did not change. All 60 runs are in `lane2_tuning.json`.
+- One of the 20 was batteries only, with heating exactly what the thermostat asks for. Its indoor temperatures and heating were exactly lane 1's in every home and hour. Its deciding number is 20.89.
+- 10 of the 20 met the comfort condition, batteries only included. The kept setting, run 53, has the lowest deciding number among them. The message of commit `0eccf73` says 9, which is a miscount.
+
+#### Lane 2, result
+
+| January | Lane 1 | Lane 2 |
+|---|---|---|
+| Deciding number (mean daily CV-RMSE) | 35.83 | 15.59 |
+| Median day, worst day | 35.37, 58.34 | 13.74, 32.94 |
+| Comfort condition | reference | met, worst home 7 extra hours (home 245723) |
+| Home hours below 20 C, above 24 C, in the band | 73.5%, 1.6%, 24.8% | 68.7%, 3.0%, 28.3% |
+| Coldest indoor temperature | 7.2 C | 6.0 C |
+| Largest increase in discomfort degree hours in a home | reference | 50.6 (home 223581) |
+| Total energy, floored | 68,788 kWh | 72,195 kWh (+5.0%) |
+| Surplus from battery discharge | 0 kWh | 99 kWh in 358 home hours |
+
+- Two official runs gave identical logs.
+- **Lane 2 meets the comfort condition with nothing to spare.** Its worst home is at the limit of 7 extra hours. The same setting with half the added heat (run 52) fails, with 21 extra hours in a home. So the pass depends on details of January, and lane 2 may not meet the condition in February.
+
+#### Forecast check
+
+Mean absolute error of the built in forecasts, using only pairs where both hours are in January. It changed no controller.
+
+| Hours ahead | Pairs | Outdoor temperature | Direct sun | Diffuse sun (not shown to controllers) |
+|---|---|---|---|---|
+| 6 | 738 | 0.15 C | 1.5 W/m2 | 0.3 W/m2 |
+| 12 | 732 | 0.32 C | 3.4 W/m2 | 0.8 W/m2 |
+| 24 | 720 | 0.67 C | 6.0 W/m2 | 1.4 W/m2 |
