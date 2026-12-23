@@ -24,11 +24,14 @@ import lane1_check  # noqa: E402
 import scorer  # noqa: E402
 from january_checks import against_target, rounded  # noqa: E402
 from lane1 import Lane1  # noqa: E402
+from lane2 import FROZEN, Lane2  # noqa: E402
 
 
 def controller(lane: int):
     if lane == 1:
         return Lane1()
+    if lane == 2:
+        return Lane2(**FROZEN)
     raise SystemExit(f"lane {lane} is not built")
 
 

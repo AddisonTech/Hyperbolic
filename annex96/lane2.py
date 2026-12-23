@@ -44,6 +44,9 @@ from scorer import COMFORT_HIGH_C, COMFORT_LOW_C, HOURS
 
 SETTINGS = ("gain", "discharge_share", "raise_margin_c", "raise_max", "ease_margin_c", "jump_c")
 EASE_MAX = 0.5
+# Frozen after 60 January runs: run 53 in lane2_tuning.json.
+FROZEN = {"gain": 0.85, "discharge_share": 0.5, "raise_margin_c": 1.0, "raise_max": 0.6, "ease_margin_c": 0.5,
+          "jump_c": 10.0}
 OTHER_LOAD_DAYS = 7
 SOLAR_DAYS = 10
 FORECAST_LEAD = 6

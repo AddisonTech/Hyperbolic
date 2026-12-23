@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "annex96"), str(ROOT / "annex96" / "tools")]
 
 import tune_lane2 as tl  # noqa: E402
+from lane2 import FROZEN  # noqa: E402
 
 FIRST_ROUND_SHA256 = "40f4d25940655cecfd458add97f684650c3dcbbc8d74b4260a7816bd0fb269bc"
 
@@ -33,6 +34,10 @@ def test_the_recorded_list_is_the_one_the_code_makes_and_nothing_else_was_run():
     runs = recorded["runs"] + second["runs"]
     assert [r["run"] for r in runs] == list(range(1, len(runs) + 1))
     assert second["kept"] == (tl.kept(runs) if second["runs"] else None)
+
+
+def test_the_frozen_setting_is_the_one_that_was_kept():
+    assert FROZEN == json.loads(tl.TUNING.read_text())["second_list"]["kept"]["settings"]
 
 
 def test_the_first_40_runs_are_as_they_were_recorded():
