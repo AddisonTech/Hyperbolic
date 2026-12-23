@@ -95,7 +95,8 @@ def weights_differ(env) -> int:
     different = 0
     for b, m in zip(env.buildings, harness.lane_5_information(env, lane5.Lane5()).models):
         name = Path(b.dynamics.filepath).name
-        stored = torch.load(runner.JANUARY / name)["model_state_dict"]
+        stored = torch.load(runner.JANUARY / name)
+        stored = stored.get("model_state_dict", stored)  # the files hold it either way
         own = m.network.state_dict()
         different += type(m.network) is not LSTMDynamics or set(own) != set(stored)
         different += sum(not torch.equal(own[k], stored[k]) for k in stored)
