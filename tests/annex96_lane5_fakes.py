@@ -68,11 +68,12 @@ class Battery(Clocked):
     def charge(self, energy):
         before = self.soc[self.time_step - 1] * self.capacity * 0.999
         most = self.nominal_power * min(1.0, 1.4 - self.soc[self.time_step - 1])
+        asked = min(abs(energy), most)  # the efficiency follows what was asked, as in the simulator
         if energy >= 0:
             energy = min(energy, most, max(self._capacity_history[-1] - before, 0))
         else:  # limited by the efficiency of the hour before, as in the simulator
             energy = max(energy, -most, -max(before - 1.0, 0) * self._efficiency_history[-1])
-        efficiency = 0.95 - 0.1 * abs(energy) / self.nominal_power
+        efficiency = 0.95 - 0.1 * asked / self.nominal_power
         self._efficiency_history.append(efficiency)
         after = before + (energy * efficiency if energy >= 0 else energy / efficiency)
         self.soc[self.time_step], self.energy_balance[self.time_step] = after / self.capacity, energy

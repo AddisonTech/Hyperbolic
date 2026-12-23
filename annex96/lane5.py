@@ -151,7 +151,10 @@ class Temperature:
 
 class Battery:
     """The simulator's own batteries, asked about one hour at a time. A state is the charge as a fraction, the latest
-    efficiency and the capacity left after wear, which are all the simulator's battery carries from hour to hour."""
+    efficiency and the capacity left after wear, which are all the simulator's battery carries from hour to hour.
+
+    The simulator takes the efficiency from what was asked, also when less could move. The optimizer sends what moved.
+    So where a limit cut the energy, the hour is worked out again for what would be sent."""
 
     def __init__(self, homes: Sequence[Home], trials: Sequence):
         self.trials = trials
@@ -169,9 +172,14 @@ class Battery:
             b.time_step = 1
             soc, balance, used = b.soc, b.energy_balance, b.electricity_consumption
             for j, (charge, efficiency, capacity, energy) in enumerate(zip(*(v[i] for v in given))):
-                soc[0], used[1] = charge, 0.0
-                b._efficiency_history, b._capacity_history = [efficiency], [capacity]
-                b.charge(energy)
+                soc[0] = charge
+                for _ in range(2):
+                    used[1] = 0.0
+                    b._efficiency_history, b._capacity_history = [efficiency], [capacity]
+                    b.charge(energy)
+                    if abs(energy - balance[1]) <= TOLERANCE:
+                        break
+                    energy = float(balance[1])
                 out[:, i, j] = soc[1], b._efficiency_history[-1], b._capacity_history[-1], balance[1]
         charge, efficiency, capacity, moved = (v.T.reshape(shape) for v in out)
         return (charge, efficiency, capacity), charge, moved

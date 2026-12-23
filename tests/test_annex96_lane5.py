@@ -204,6 +204,7 @@ def test_a_trial_gives_what_the_lasting_copies_then_do(hours):
     view, ahead = controller.view(hours), 12
     made = np.random.default_rng(5)
     heating, battery = made.uniform(0, 1, (3, 2, ahead)), made.uniform(-0.25, 0.25, (3, 2, ahead))
+    battery[0], battery[1] = 0.25, -0.25  # into the limits at both ends
     thermal, store = view.temperature.start(), view.battery.at(np.array([[h.charge for h in controller.homes]] * 3))
     trial = []
     for k in range(ahead):
@@ -214,7 +215,8 @@ def test_a_trial_gives_what_the_lasting_copies_then_do(hours):
     for plan in range(3):
         real = copy.deepcopy(controller)
         for k in range(ahead):
-            real.advance(dict(zip("ab", battery[plan, :, k])), dict(zip("ab", heating[plan, :, k])))
+            sent = trial[k][2][plan] / 10.0  # the optimizer sends what would move, not what it asked for
+            real.advance(dict(zip("ab", sent)), dict(zip("ab", heating[plan, :, k])))
             for i, home in enumerate(real.homes):
                 assert trial[k][0][plan, i] == pytest.approx(home.indoor, abs=2e-4)
                 assert trial[k][1][plan, i] == pytest.approx(home.charge, abs=1e-6)
