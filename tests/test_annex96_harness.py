@@ -168,7 +168,7 @@ def test_every_log_has_the_same_shape(tmp_path):
     assert (header["lane"], header["run"], header["code_commit"], header["clean_tree"]) == (2, 3, "c" * 40, True)
     assert header["settings"] == {"made_up": 1.5} and header["equipment"]["b"]["battery_charge_at_start"] == 0.5
     assert len(lines) == 1 + 48 * 3
-    assert {len(r) for r in lines[1:] if len(r) == len(header["hour_columns"])} == {11}
+    assert {len(r) for r in lines[1:] if len(r) == len(header["hour_columns"])} == {16}
     hour = dict(zip(header["hour_columns"], lines[3]))
     assert hour["target_days_shown"] == "1-1" and hour["target_kwh"] == 10.0
     assert all(hour[c] is None for c in hs.EVENT_COLUMNS)  # there, and empty for lanes without them

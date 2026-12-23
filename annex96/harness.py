@@ -87,7 +87,7 @@ ENVIRONMENT = HERE / "environment.txt"
 BATTERY, HEATING = "electrical_storage", "heating_device"
 THERMOSTAT_KP, THERMOSTAT_KI = 0.01, 0.05  # lane 1, fixed by Amendment 1
 WARM_UP_STEPS = 14  # heating actions that land in steps 1 to 14 have no effect
-LOG_FORMAT = 2  # 1 had solve_seconds in the log
+LOG_FORMAT = 3  # 1 had solve_seconds in the log. 2 had no columns for the plan
 
 HOME_COLUMNS = (
     "step", "day", "hour", "home", "indoor_c", "heating_setpoint_c", "outdoor_c", "battery_soc", "battery_kwh",
@@ -96,14 +96,17 @@ HOME_COLUMNS = (
     "shown_thermostat_heating")
 HOUR_COLUMNS = (
     "step", "day", "hour", "floored_kwh", "signed_kwh", "target_kwh", "target_days_shown",
-    "solve_status", "ai_recommendation", "ai_accepted_change", "ai_fallback")
+    "solve_status", "ai_recommendation", "ai_accepted_change", "ai_fallback", "plan_past_limits_home_hours",
+    "plan_past_limits_degree_hours", "plan_added_home_hours_outside_band", "homes_held_to_thermostat",
+    "simplex_iterations")
 EVENT_COLUMNS = HOUR_COLUMNS[7:]
 TIMING_COLUMNS = ("step", "solve_seconds")
 NOTES = (
     "Energy is kWh in the hour. An action in a row was chosen in that hour, from what that row shows, and lands in "
     "the next hour. Columns starting with obs_ are the observations the controller was shown. The last hour has no "
     "action and nothing was shown. battery_kwh is positive for charging. net_kwh is heat pump plus battery plus "
-    "other load less solar.")
+    "other load less solar. Columns starting with plan_ are what the optimizer predicted of its own plan over the "
+    "hours ahead. They are not measured comfort, which comes from indoor_c alone.")
 
 
 @dataclass(frozen=True)
