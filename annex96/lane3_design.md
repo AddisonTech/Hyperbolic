@@ -6,6 +6,8 @@ Numbers marked "estimate" have not been measured. Numbers from the January logs 
 
 Amended the same day after review by two reviewers, still before any code or run. What changed is listed under "Changes after review". The text below is the amended design.
 
+**Amended a second time after tuning runs 1 and 2 had been made and inspected.** Part f, how a new plan is accepted, was changed because of what run 2 showed. See "Change made after inspecting run 2".
+
 ## In short
 
 - Each hour, lane 3 plans the next 24 hours of battery and heating for all 25 homes together, sends the first hour, and plans again.
@@ -172,8 +174,19 @@ Each hour:
    - **First linear program.** Whether a home is in surplus in an hour is left loose: its floored load may lie anywhere under the straight line between its lowest and highest possible net load.
    - Fix each home and hour as drawing or in surplus, by the sign of its net load in that answer.
    - **Second linear program.** The same with those fixed, so the floored load matches the plan.
-   - Try the full step to that answer, half and a quarter of it. **Rebuild each one**: signed battery actions, limits, floor, temperatures, battery charge, and the floored neighborhood load from the electricity that results. Keep the best by `J`. No number from either linear program takes part in this choice, so load that the first program only imagined cannot win. If none beats the current plan, keep the current plan.
+   - Turn that answer into a better plan by the acceptance rule below. **Every candidate is rebuilt first**: signed battery actions, limits, floor, temperatures, battery charge, and the floored neighborhood load from the electricity that results. It is judged by `J`. No number from either linear program takes part in this choice, so load that the first program only imagined cannot win. The current plan is a candidate throughout and stays unless something beats it.
 3. Take hour 1, apply the floor and `harness.envelope`, send it.
+
+**The acceptance rule.** The program's answer is a target for every home's heating and battery. In each pass, with "the plan" always meaning the latest accepted one:
+
+1. **Batteries.** The full step to the target, half and a quarter, for all batteries together, with heating left as it is. The best replaces the plan if its `J` is lower.
+2. **Heating, home by home.** For one home at a time: the full step, half and a quarter of that home's heating, with everything else as in the plan. The best replaces the plan if the `J` of the **whole neighborhood** is lower. Each home is visited once a pass.
+3. **Both together, as before.** The full step, half and a quarter of heating and batteries in all homes, from the plan the pass started with. The best replaces the plan if its `J` is lower than what steps 1 and 2 reached.
+
+- **Order of the homes.** By how much each home's own best step lowers `J` when tried alone on the plan that step 1 left, largest first. Homes with exactly the same gain go in the order in which the harness lists them. No home is named and none has a priority.
+- **Ties.** A candidate has to lower `J` by more than 1e-12, so on a tie the plan stays. Between steps with the same `J` the longer one wins.
+- **Limits.** Every candidate comes out of the same rebuild, so the equipment limits, the envelope, the floor and the battery's own limits hold in all of them. The rebuild treats each home separately, and only the load adds them up. That is why one home can be exchanged without changing another.
+- **What is counted.** `solve_status` says only whether the solver did its work. Whether anything was accepted is logged separately, for each hour: battery steps, heating steps (one for each home) and joint steps accepted, passes that accepted nothing, and the reason for each refusal. A refused candidate is the best of its three steps, and its reason is the part of `J` that got worse by the most: comfort, tracking or prices. `no change` means the rebuild gave the plan back or no part got worse. A joint step that is better than the plan the pass began with but not better than steps 1 and 2 is `beaten`.
 
 Fixed limits: 2 passes, 4 linear programs, at most 20,000 simplex iterations each. No time limit is set and no clock is read by the lane except to fill `solve_seconds`, which goes to the timing file.
 
@@ -190,7 +203,7 @@ Fixed limits: 2 passes, 4 linear programs, at most 20,000 simplex iterations eac
 | `stored_value` | 0, 0.03, 0.08 | value of energy left at the horizon, as a gap |
 | `tomorrow_weight` | 0.25, 0.5, 1.0 | weight of hours whose target is not released |
 
-**The list: 59 runs.** Batteries only, the middle setting, each number moved alone to its low and high value (12), a balanced set of 27 and a balanced set of 18 (standard three level arrays). With the usual labels two rows of the 18 repeat other settings, so the levels of its last column are relabeled. That keeps it balanced and gives 59 different settings. The list is committed in `lane3_tuning.json` before any lane 3 run with a setting. Batteries only sets both margins to 100, so rule 2 in c applies to every home. It is run first and alone. Its temperatures and heating have to be lane 1's exactly, or nothing else is run. It also means at least one setting should meet the comfort condition. The middle setting is run second and alone, and is the timed run of step 4d. Both are recorded as their runs in the list, so the total stays at 59.
+**The list: 59 runs.** Batteries only, the middle setting, each number moved alone to its low and high value (12), a balanced set of 27 and a balanced set of 18 (standard three level arrays). With the usual labels two rows of the 18 repeat other settings, so the levels of its last column are relabeled. That keeps it balanced and gives 59 different settings. The list is committed in `lane3_tuning.json` before any lane 3 run with a setting. Batteries only sets both margins to 100, so rule 2 in c applies to every home. Since the second amendment it is also an explicit switch, `batteries_only`, in the shared optimizer: every home is held to its thermostat whatever the margins and the error sizes are. Margins alone would not do it in lane 5, whose error sizes are zero. It is run first and alone. Its temperatures and heating have to be lane 1's exactly, or nothing else is run. It also means at least one setting should meet the comfort condition. The middle setting is run second and alone, and is the timed run of step 4d. Both are recorded as their runs in the list, so the total stays at 59.
 
 **Fixed, not tuned:** horizon 24 hours. Passes, programs and iteration limit as in f. Steps 1, 1/2, 1/4. Break points of the square. 0.05 in the day weight. Comfort price 0.5 per C and hour. **Buffer 0.1 C inside the band, in both lanes.** Least estimated target, a quarter of today's. Battery throughput price 0.001 of the tracking price. 95th percentile. The 6 hours in rule 2. Three past hours, ridge 1e-6, 7 days and one half for `v`. 7 days for other load, 10 for solar. Slope steps of 5 percent of rated heat pump power. Battery efficiency taken at the planned power, or at half of rated power where the plan is under 5 percent of it.
 
@@ -288,3 +301,22 @@ The four readings asked about were approved: the next day's target rule, `v` as 
 9. One diagnostic run (h).
 
 Added by me while amending, because the first version left them out: how later setpoints are guessed, and solar in the first day of a run (e). `n[h,k]` in a is a home's net electricity and `n[d]` a count of hours.
+
+## Change made after inspecting run 2
+
+This was changed after seeing a result. Runs 1 and 2 were made at commits `1994d59` and `acd9707` with the first acceptance rule. They stay as they are: settings, results, logs and commits.
+
+**What run 2 showed.** The middle setting, free to move heat, scored 20.00. Batteries only had scored 15.94. More freedom gave a worse result.
+
+**Why.** The first rule had one step length for everything: heating and batteries, all 25 homes. The program holds the floor's request fixed, but when heat moves, a home that is below 20 C can be given more by the floor in the rebuilt plan. In one or two homes that went past the upper limit, and the comfort price of those homes refused the step for the whole neighborhood, batteries included. The plan then stayed what it had been an hour before. Replayed from the log, 51 percent of the passes in hours 550 to 594 accepted nothing. In every one of those the battery part alone would have lowered `J`. The log said `ok`, because the solver had not failed.
+
+**What changes.** Only the acceptance rule in f, the switch in g and the counts in the log. The objective, the limits, the models, their parameters, the solver, its limits, the tunable numbers, their values and the list of 59 settings do not change. Lanes 3 and 5 share the new rule as they shared the old one.
+
+**How the rule was chosen.** In a scratch copy, with no simulator run: in 90 logged hours of run 2, from the same plans. The mean planned gap for the next hour in the worst stretches (from hours 290, 553 and 583) went from 0.27, 0.25 and 0.35 to 0.03, 0.03 and 0.06. A second battery step after the heating was tried and left out, since it lowered `J` by less than 0.003 on average.
+
+**The runs.** The total stays at 60.
+- Run 1 stays eligible if the corrected optimizer, fed run 1's log offline, gives its battery and heating actions exactly in all 743 decisions. If any differs, work stops there.
+- Run 2 stays recorded and can not be the setting kept.
+- Settings 2 to 59 are run with the corrected optimizer: 58 runs, which makes 60. Each keeps its number in the list, has its own record, and its log is named `lane3_tuning_NN_corrected`. The record names the commit of the optimizer.
+- The middle setting is run first and alone. Then work stops for review.
+- Any further change to the optimizer needs approval, and its reruns come out of the 60.
