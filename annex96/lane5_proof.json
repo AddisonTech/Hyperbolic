@@ -48,7 +48,7 @@
       }
     },
     "tolerance": 1e-06,
-    "code_commit": "3b6d11fc593710379058ed83743aa3471c18575d",
+    "code_commit": "6e424f6bcd440c422386544ce81e764d255abcc1",
     "code_sha256": "84bfcf0e3ee61a55f3a8c382aaa9ad196a7a36a37f691a28cbf6565124ef38dd"
   },
   "stretch": {
@@ -65,6 +65,7 @@
     "random_states_unchanged": true,
     "copies_share_nothing_with_the_simulator": true,
     "trials_share_nothing_with_the_lasting_copies": true,
+    "sent_plans_compared_each": 40,
     "sent_plan_first_hour_off_by": {
       "indoor_c": 0.0,
       "battery_soc": 0.0
@@ -74,6 +75,11 @@
         "candidate": 759,
         "slope": 2000,
         "thermostat path": 40
+      },
+      "plans_compared": {
+        "indoor_c": 2799,
+        "battery_soc": 799,
+        "battery_kwh": 799
       },
       "largest_difference_by_hours_ahead": {
         "indoor_c": {
@@ -99,6 +105,16 @@
         "indoor_c": 0.0,
         "battery_soc": 0.0,
         "battery_kwh": 0.0
+      },
+      "battery_kwh_not_rounded": {
+        "plans_compared": 799,
+        "largest_difference_by_hours_ahead": {
+          "1": 2.384185791015625e-07,
+          "6": 2.384185791015625e-07,
+          "12": 2.3619232436544735e-07,
+          "24": 2.384185791015625e-07
+        },
+        "largest_difference_in_any_hour": 2.384185791015625e-07
       }
     },
     "same_heating_as_the_thermostat_path": {
@@ -107,14 +123,14 @@
     },
     "timed_decisions_each": 26,
     "seconds_a_decision": {
-      "mean": 6.49300184230769,
-      "most": 8.581524900000034
+      "mean": 8.968475194230766,
+      "most": 13.453051499999987
     },
-    "january_estimate_minutes": 80.40500614724355,
-    "peak_memory_mb": 637.90625,
+    "january_estimate_minutes": 111.05961782189098,
+    "peak_memory_mb": 638.01171875,
     "passed": true,
     "tolerance": 1e-06,
-    "code_commit": "d83dd8f6d69832aaa9fd07baa0c78b45a460305e",
+    "code_commit": "6e424f6bcd440c422386544ce81e764d255abcc1",
     "code_sha256": "84bfcf0e3ee61a55f3a8c382aaa9ad196a7a36a37f691a28cbf6565124ef38dd"
   },
   "diagnostic": {
@@ -126,5 +142,127 @@
     "tolerance": 1e-06,
     "code_commit": "87b7d94a34d7c087b606c959875f4fd217bfdc43",
     "code_sha256": "8d1408a231ee54bc562ce46005b799b44f0b2df3da45638eb3ed0ac940396e50"
-  }
+  },
+  "earlier": [
+    {
+      "proof": "replay",
+      "passed": true,
+      "lanes": {
+        "1": {
+          "log": "lane1_a.jsonl",
+          "log_sha256": "9c72695ec7c17b0768670d217625eead29a01a8da01302cd8228d66f216844e9",
+          "hours": 744,
+          "homes": 25,
+          "largest_difference": {
+            "indoor_c": 0.0,
+            "battery_soc": 0.0,
+            "other_load_kwh": 0.0,
+            "solar_generation_kwh": 0.0,
+            "heating_setpoint_c": 0.0,
+            "outdoor_c": 0.0,
+            "heat_pump_kwh": 0.0,
+            "battery_kwh": 0.0
+          },
+          "worst_home": {
+            "indoor_c": 0.0,
+            "battery_soc": 0.0
+          },
+          "simulator_untouched": true,
+          "weights_that_differ": 0
+        },
+        "2": {
+          "log": "lane2_a.jsonl",
+          "log_sha256": "fea834c013015e08eec8338305f72f9dfd716a951480724f8dc2a58af28fa1c4",
+          "hours": 744,
+          "homes": 25,
+          "largest_difference": {
+            "indoor_c": 0.0,
+            "battery_soc": 0.0,
+            "other_load_kwh": 0.0,
+            "solar_generation_kwh": 0.0,
+            "heating_setpoint_c": 0.0,
+            "outdoor_c": 0.0,
+            "heat_pump_kwh": 0.0,
+            "battery_kwh": 0.0
+          },
+          "worst_home": {
+            "indoor_c": 0.0,
+            "battery_soc": 0.0
+          },
+          "simulator_untouched": true,
+          "weights_that_differ": 0
+        }
+      },
+      "tolerance": 1e-06,
+      "code_commit": "3b6d11fc593710379058ed83743aa3471c18575d",
+      "code_sha256": "84bfcf0e3ee61a55f3a8c382aaa9ad196a7a36a37f691a28cbf6565124ef38dd"
+    },
+    {
+      "proof": "stretch",
+      "decisions": 40,
+      "at_the_same_time": 2,
+      "identical_logs": true,
+      "largest_difference": {
+        "indoor_c": 0.0,
+        "battery_soc": 0.0
+      },
+      "decisions_solved": 40,
+      "simulator_unchanged": true,
+      "lasting_copies_unchanged": true,
+      "random_states_unchanged": true,
+      "copies_share_nothing_with_the_simulator": true,
+      "trials_share_nothing_with_the_lasting_copies": true,
+      "sent_plan_first_hour_off_by": {
+        "indoor_c": 0.0,
+        "battery_soc": 0.0
+      },
+      "trial_plans_against_the_simulator": {
+        "plans": {
+          "candidate": 759,
+          "slope": 2000,
+          "thermostat path": 40
+        },
+        "largest_difference_by_hours_ahead": {
+          "indoor_c": {
+            "1": 0.0,
+            "6": 0.0,
+            "12": 0.0,
+            "24": 0.0
+          },
+          "battery_soc": {
+            "1": 0.0,
+            "6": 0.0,
+            "12": 0.0,
+            "24": 0.0
+          },
+          "battery_kwh": {
+            "1": 0.0,
+            "6": 0.0,
+            "12": 0.0,
+            "24": 0.0
+          }
+        },
+        "largest_difference_in_any_hour": {
+          "indoor_c": 0.0,
+          "battery_soc": 0.0,
+          "battery_kwh": 0.0
+        }
+      },
+      "same_heating_as_the_thermostat_path": {
+        "home_hours": 231827,
+        "largest_difference_c": 0.0
+      },
+      "timed_decisions_each": 26,
+      "seconds_a_decision": {
+        "mean": 6.49300184230769,
+        "most": 8.581524900000034
+      },
+      "january_estimate_minutes": 80.40500614724355,
+      "peak_memory_mb": 637.90625,
+      "passed": true,
+      "tolerance": 1e-06,
+      "code_commit": "d83dd8f6d69832aaa9fd07baa0c78b45a460305e",
+      "code_sha256": "84bfcf0e3ee61a55f3a8c382aaa9ad196a7a36a37f691a28cbf6565124ef38dd"
+    }
+  ]
 }
