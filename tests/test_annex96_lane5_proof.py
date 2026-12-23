@@ -131,3 +131,12 @@ def test_the_replay_is_held_to_the_first_parts_logs_whatever_the_results_file_sa
     monkeypatch.setattr(prove, "PART_1_LOGS", {1: made["sha256"]})
     found = prove.replay_lane(1)
     assert found["log_sha256"] == made["sha256"] and prove.replay_passes(found, hours=48, homes=2)
+
+
+def test_a_new_record_keeps_the_one_it_replaces():
+    first = prove.with_record({}, "replay", {"passed": True, "code_commit": "a"})
+    assert first == {"replay": {"passed": True, "code_commit": "a"}}
+    second = prove.with_record(first, "replay", {"passed": False, "code_commit": "b"})
+    third = prove.with_record(second, "stretch", {"passed": True})
+    assert third == {"replay": {"passed": False, "code_commit": "b"}, "stretch": {"passed": True},
+                     "earlier": [{"proof": "replay", "passed": True, "code_commit": "a"}]}

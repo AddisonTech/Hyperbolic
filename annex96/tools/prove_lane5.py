@@ -391,6 +391,12 @@ def in_the_stretch(found: list[dict]) -> dict:
     return out
 
 
+def with_record(content: dict, proof: str, record: dict) -> dict:
+    """The proof file with a new record. The one it replaces is kept under "earlier", which nothing reads."""
+    earlier = content.get("earlier", []) + ([{"proof": proof, **content[proof]}] if proof in content else [])
+    return {**content, proof: record, **({"earlier": earlier} if earlier else {})}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("proof", choices=("replay", "stretch", "diagnostic"))
@@ -412,7 +418,8 @@ def main() -> int:
             found["passed"] = found["identical_logs"] and found["decisions_solved"] == STRETCH_HOURS
         else:
             found = in_the_stretch(list(pool.map(stretch, [f"stretch_{commit[:7]}_{x}" for x in "ab"])))
-    content[proof] = {**found, "tolerance": lane5.TOLERANCE, "code_commit": commit, "code_sha256": lane5.code_hash()}
+    content = with_record(content, proof, {**found, "tolerance": lane5.TOLERANCE, "code_commit": commit,
+                                           "code_sha256": lane5.code_hash()})
     lane5.PROOF.write_bytes((json.dumps(content, indent=2) + "\n").encode())
     print(json.dumps(content[proof], indent=1))
     return 0 if found["passed"] else 1
