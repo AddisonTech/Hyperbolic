@@ -52,3 +52,17 @@ def test_the_largest_increase_counts_both_sides_of_the_band():
     assert jr.largest_discomfort_increase(now, before) == {"home": "b", "degree_hours": 3.0}
     # It is negative when every home got better.
     assert jr.largest_discomfort_increase(before, now)["degree_hours"] == -2.0
+
+
+def test_the_spending_gate_is_read_from_the_unrounded_numbers():
+    assert jr.spending_gate(10.0, 9.0)["lane_4"] == "to be built"  # exactly 10 percent
+    just_under = jr.spending_gate(10.0, 9.00000001)
+    assert just_under["lane_4"] == "not tested, for cost" and round(just_under["improvement_percent"], 6) == 10.0
+    assert jr.spending_gate(10.0, 12.0)["improvement_percent"] == pytest.approx(-20)
+
+
+def test_every_difference_between_two_results_is_found():
+    one = {"a": 1.0, "b": {"c": [1, 2], "d": None}}
+    assert jr.differences(one, {"a": 1.0, "b": {"c": [1, 2], "d": None}}) == []
+    assert jr.differences(one, {"a": 1.0, "b": {"c": [1, 3], "d": 0}, "e": 1}) == ["/b/c/1", "/b/d", "/e"]
+    assert jr.differences(one, {"a": 1.0, "b": {"c": [1], "d": None}}) == ["/b/c"]
