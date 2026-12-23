@@ -10,7 +10,12 @@ replay   Lane 5's copies start at the first hour and are fed the actions recorde
          network weights are also compared with the model files, whose hashes runner.py has checked.
 stretch  The first hours of a real lane 5 run, twice at the same time, logged outside the official folder. Each hour
          it compares the copies with the simulator, takes fingerprints of the live simulator, the lasting copies and
-         the random states before and after the optimizer tries its plans, and times the decision.
+         the random states before and after the optimizer tries its plans, and times the decision. Afterwards every
+         plan that was tried is carried out on a copy of the simulator, brought to the hour of the decision by the
+         logged actions: the thermostat path, the candidates and the plans that measure slopes. The temperatures and
+         charges the optimizer was told have to be the simulator's exactly, all 24 hours ahead. And where a candidate
+         heats as the thermostat path does, its temperatures have to be that path's exactly.
+         No difference is rounded anywhere in this file.
 diagnostic  The first hours of the declared diagnostic run, twice at the same time, to see that it runs. Not lane 5 and
          not a result: no score is worked out, and all it says is how many decisions solved and whether the logs agree.
 """
@@ -18,12 +23,14 @@ diagnostic  The first hours of the declared diagnostic run, twice at the same ti
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import math
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +40,7 @@ sys.path[:0] = [str(HERE), str(HERE / "tools")]
 
 import harness  # noqa: E402
 import lane5  # noqa: E402
+import mpc  # noqa: E402
 import runner  # noqa: E402
 from diagnostic import RealFuture  # noqa: E402
 from fingerprint import fingerprint, random_states, shared  # noqa: E402
@@ -42,6 +50,8 @@ from tune_lane3 import peak_memory_mb  # noqa: E402
 RESULTS = HERE / "january_results.json"
 STRETCH_HOURS = 40  # the first 14 are easier: the networks have not taken over
 FOLDER = harness.RUNS / "lane5_proof"
+AHEAD = (1, 6, 12, 24)  # hours ahead that are reported one by one. All of them are compared
+WORKERS = 10
 CHECKED = ("indoor_c", "battery_soc")  # what has to agree. The others are reported beside them
 
 
@@ -128,9 +138,117 @@ class Enough(Exception):
     pass
 
 
+class Tried:
+    """Every plan the optimizer tries in a decision: what it would send, and what it was told would happen."""
+
+    def __init__(self, planner):
+        self.planner, self.plans = planner, []
+        self.kw, self.kwh = (lambda: planner.kw[:, None]), (lambda: planner.capacity[:, None])
+        self.off_the_path, self.on_the_path = 0.0, 0
+        roll, slopes = planner.roll, planner.temperature_slopes
+
+        def watched_roll(view, heat, battery, follow=False):
+            path = roll(view, heat, battery, follow)
+            if follow:
+                self.path = path
+            same = np.cumprod(path.heat == self.path.heat, -1).astype(bool)  # up to and with this hour
+            gaps = np.abs(path.indoor - self.path.indoor)[same]
+            self.on_the_path += 0 if follow else gaps.size
+            self.off_the_path = max(self.off_the_path, float(gaps.max(initial=0.0)))
+            self.add("thermostat path" if follow else "candidate", path.heat, path.battery, path.indoor, path.charge)
+            return path
+
+        def watched_slopes(view, heat):
+            told, inner = [], view.temperature
+
+            class Heard:
+                start = staticmethod(inner.start)
+
+                @staticmethod
+                def step(state, k, delivered):
+                    state, indoor = inner.step(state, k, delivered)
+                    told.append(indoor)
+                    return state, indoor
+
+            out = slopes(replace(view, temperature=Heard), heat)
+            # The plans it tries, as mpc.py makes them.
+            change = np.where(heat <= (1 - mpc.SLOPE_STEP) * self.kw(), 1.0, -1.0) * mpc.SLOPE_STEP * self.kw()
+            plans = np.repeat(heat[None], heat.shape[1] + 1, 0)
+            for j in range(heat.shape[1]):
+                plans[j + 1, :, j] += change[:, j]
+            self.add("slope", plans, np.zeros_like(plans), np.stack(told, 2), None)
+            return out
+
+        planner.roll, planner.temperature_slopes = watched_roll, watched_slopes
+
+    def add(self, kind, heat, battery, indoor, charge):
+        def share(energy, size):
+            return np.divide(energy, size, out=np.zeros_like(energy), where=np.broadcast_to(size > 0, energy.shape))
+
+        self.plans += [(kind, share(h, self.kw()), share(b, self.kwh()), t.copy(),
+                        None if charge is None else charge[i].copy(), b.copy())
+                       for i, (h, b, t) in enumerate(zip(heat, battery, indoor))]
+
+
+def carried_out(env, heating: np.ndarray, battery: np.ndarray) -> tuple[np.ndarray, ...]:
+    """What the simulator itself makes of a plan, on a copy: temperature, charge and battery electricity, homes x
+    hours. The copy's network memory is given as plain numbers, which is all the simulator takes from it."""
+    memory = [m for b in env.buildings for m in b.dynamics._hidden_state or ()]
+    env = copy.deepcopy(env, {id(m): m.detach().clone() for m in memory})
+    first, hours = env.time_step + 1, heating.shape[1]
+    for k in range(hours):
+        env.step([[(heating if a == harness.HEATING else battery)[i, k] for a in names]
+                  for i, names in enumerate(env.action_names)])
+    return tuple(np.array([get(b)[first:first + hours] for b in env.buildings], float) for get in (
+        lambda b: b.energy_simulation.indoor_dry_bulb_temperature, lambda b: b.electrical_storage.soc,
+        lambda b: b.electrical_storage_electricity_consumption))
+
+
+def against_the_simulator(job: tuple) -> dict:
+    """The plans tried in some decisions, each against carried_out. The largest difference for every hour ahead."""
+    path, decisions = job
+    env = runner.start()
+    import torch
+
+    torch.set_num_threads(1)
+    env.reset()
+    with open(path, encoding="ascii") as f:
+        header = json.loads(next(f))
+        columns, homes = header["home_columns"], len(header["homes"])
+        rows = [dict(zip(columns, r)) for i, r in enumerate(map(json.loads, f)) if i % (homes + 1) < homes]
+    out = {"plans": {}, **{k: np.zeros(mpc.HORIZON) for k in (*CHECKED, "battery_kwh")}}
+    for step in range(max(decisions) + 1):
+        for kind, heating, battery, indoor, charge, energy in decisions.get(step, ()):
+            real = carried_out(env, heating, battery)
+            out["plans"][kind] = out["plans"].get(kind, 0) + 1
+            told = (indoor, charge, None if charge is None else energy.astype("float32"))
+            for what, mine, its in zip((*CHECKED, "battery_kwh"), told, real):
+                if mine is not None:
+                    if not np.isfinite(mine).all() or mine.shape != its.shape:
+                        raise RuntimeError(f"step {step}: {what} of a plan is not a number for every hour")
+                    out[what] = np.maximum(out[what], np.abs(mine - its).max(0))
+        now = rows[step * homes:(step + 1) * homes]
+        env.step([[r["heating_action_applied" if a == harness.HEATING else "battery_action_applied"] for a in names]
+                  for r, names in zip(now, env.action_names)])
+    return out
+
+
+def trial_plans(path: Path, plans: list) -> dict:
+    """All the plans of the stretch, shared among processes by decision."""
+    jobs = [(path, {step: plans[step] for step in range(i, len(plans), WORKERS)}) for i in range(WORKERS)]
+    with ProcessPoolExecutor(max_workers=WORKERS) as pool:
+        found = list(pool.map(against_the_simulator, jobs))
+    kinds = sorted({k for f in found for k in f["plans"]})
+    most = {what: np.max([f[what] for f in found], 0) for what in (*CHECKED, "battery_kwh")}
+    return {"plans": {k: sum(f["plans"].get(k, 0) for f in found) for k in kinds},
+            "largest_difference_by_hours_ahead": {
+                what: {str(h): float(v[h - 1]) for h in AHEAD} for what, v in most.items()},
+            "largest_difference_in_any_hour": {what: float(v.max()) for what, v in most.items()}}
+
+
 def stretch(name: str) -> dict:
     """The first hours of a lane 5 run, watched."""
-    held, hours = {}, []
+    held, hours, plans = {}, [], []
     lane = lane5.Lane5()
 
     def start():
@@ -138,6 +256,7 @@ def stretch(name: str) -> dict:
         return held["env"]
 
     decide, send, act, planned = lane.planner.decide, lane.planner.send, lane.act, {}
+    tried = {"now": Tried(lane.planner)}
 
     def sent(shown, path):
         planned["next"] = path.indoor[0, :, 0].copy(), path.charge[0, :, 0].copy()
@@ -151,6 +270,9 @@ def stretch(name: str) -> dict:
         planned["seconds"] = time.perf_counter() - began
         after = [fingerprint(w) for w in watched] + [random_states()]
         planned["same"], planned["watching"] = [a == b for a, b in zip(before, after)], time.perf_counter() - began
+        plans.append(tried["now"].plans)
+        planned["path"] = tried["now"].off_the_path, tried["now"].on_the_path
+        tried["now"].plans, tried["now"].off_the_path, tried["now"].on_the_path = [], 0.0, 0
         return out
 
     def watched_act(shown):
@@ -169,6 +291,7 @@ def stretch(name: str) -> dict:
             "step": shown.step, "decision_seconds": planned["seconds"],
             "other_seconds": whole - planned["watching"], "status": out.events["solve_status"],
             "simulator_unchanged": planned["same"][0] and fingerprint(held["env"]) == outside,
+            "off_the_thermostat_path": planned["path"][0], "hours_on_the_thermostat_path": planned["path"][1],
             "lasting_copies_unchanged": planned["same"][1], "random_states_unchanged": planned["same"][2],
             "plan_off_by": None if last is None else [float(np.abs(a - b).max()) for a, b in zip(last, real)]})
         return out
@@ -181,8 +304,8 @@ def stretch(name: str) -> dict:
         pass
     if len(hours) != STRETCH_HOURS:
         raise RuntimeError(f"{len(hours)} decisions were made")
-    return {"hours": hours, "largest_difference": lane.largest_difference, "peak_memory_mb": peak_memory_mb(),
-            "log_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    return {"path": path, "plans": plans, "hours": hours, "largest_difference": lane.largest_difference,
+            "peak_memory_mb": peak_memory_mb(), "log_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "copies_share_nothing_with_the_simulator": not shared((lane.homes, lane.trials, lane.future), held["env"]),
             "trials_share_nothing_with_the_lasting_copies": not shared(lane.trials, lane.homes)}
 
@@ -222,14 +345,21 @@ def in_the_stretch(found: list[dict]) -> dict:
                                                  "random_states_unchanged")},
         **{k: all(f[k] for f in found) for k in ("copies_share_nothing_with_the_simulator",
                                                  "trials_share_nothing_with_the_lasting_copies")},
-        "trial_plans_first_hour_off_by": {k: max(p[i] for p in plans) for i, k in enumerate(CHECKED)},
+        "sent_plan_first_hour_off_by": {k: max(p[i] for p in plans) for i, k in enumerate(CHECKED)},
+        "trial_plans_against_the_simulator": trial_plans(found[0]["path"], found[0]["plans"]),
+        "same_heating_as_the_thermostat_path": {
+            "home_hours": sum(h["hours_on_the_thermostat_path"] for h in found[0]["hours"]),
+            "largest_difference_c": max(h["off_the_thermostat_path"] for h in hours)},
         "timed_decisions_each": len(later) // len(found),
         "seconds_a_decision": {"mean": sum(later) / len(later), "most": max(later)},
         "january_estimate_minutes": sum(later) / len(later) * 743 / 60,
         "peak_memory_mb": max(f["peak_memory_mb"] or 0 for f in found),
     }
-    out["passed"] = all(v for v in out.values() if isinstance(v, bool)) and all(
-        v <= lane5.TOLERANCE for v in out["largest_difference"].values())
+    exact = (*out["largest_difference"].values(), *out["sent_plan_first_hour_off_by"].values(),
+             *out["trial_plans_against_the_simulator"]["largest_difference_in_any_hour"].values(),
+             out["same_heating_as_the_thermostat_path"]["largest_difference_c"])
+    out["passed"] = (all(v for v in out.values() if isinstance(v, bool)) and all(v == 0.0 for v in exact)
+                     and all(h["status"] == "ok" for h in hours) and out["decisions_solved"] == STRETCH_HOURS)
     return out
 
 

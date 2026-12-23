@@ -4,18 +4,21 @@ import sys
 from pathlib import Path
 
 import pytest
+import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "annex96"), str(ROOT / "annex96" / "tools"), str(Path(__file__).parent)]
 
 import annex96_lane5_fakes as fakes  # noqa: E402
+import fingerprint as fp  # noqa: E402
 import harness as hs  # noqa: E402
+import lane5  # noqa: E402
 import prove_lane5 as prove  # noqa: E402
 from annex96_fakes import FakeThermostat  # noqa: E402
 from lane1 import Lane1  # noqa: E402
+from test_annex96_lane5 import begun, drive, shown  # noqa: E402
 
 LAWS = {"thermostat": {"kp": 0.01, "ki": 0.05, "dead_band": 0.5, "sum_limit": 10.0}}
-
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +27,27 @@ def no_simulator(monkeypatch):
     monkeypatch.setattr(hs, "code_state", lambda: ("0" * 40, True))
     monkeypatch.setattr(hs, "build_thermostat", FakeThermostat)
     monkeypatch.setattr(hs, "periodic_encoder", lambda: fakes.Encoder)
+    monkeypatch.setattr(lane5, "replay_has_passed", lambda: True)
+    torch.set_num_threads(1)
+
+
+@pytest.mark.parametrize("hours", [5, 20])
+def test_every_plan_that_was_tried_is_what_the_simulator_makes_of_it(hours):
+    controller, _, env = begun(fakes.neighborhood(3))
+    drive(controller, env, hours)
+    tried = prove.Tried(controller.planner)
+    before = fp.fingerprint(env)
+    controller.act(shown(env))
+    assert {p[0] for p in tried.plans} == {"thermostat path", "candidate", "slope"} and len(tried.plans) > 60
+    assert tried.on_the_path > 0 and tried.off_the_path == 0.0
+    for kind, heating, battery, indoor, charge, energy in tried.plans:
+        real = prove.carried_out(env, heating, battery)
+        assert (real[0] == indoor).all()
+        if kind != "slope":
+            assert (real[1] == charge).all() and (real[2] == energy.astype("float32")).all()
+    heating[0, 12] = 1.0 - heating[0, 12]  # another plan is not taken for this one
+    assert not (prove.carried_out(env, heating, battery)[0] == indoor).all()
+    assert fp.fingerprint(env) == before
 
 
 def test_the_replay_repeats_a_recorded_run_and_notices_a_changed_one(tmp_path):
