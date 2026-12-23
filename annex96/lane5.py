@@ -10,7 +10,8 @@ Two sets of copies are kept apart:
   - the lasting ones, one Home a home. They start at step 0 and are moved forward once an hour, with the action that
     was taken. They are never read again from the simulator. Each hour, the last one included, they are compared with
     what the lane is shown, and a difference over TOLERANCE stops the run
-  - the trial ones, copies of those copies. Every plan the optimizer tries runs on them
+  - the trial ones, copies of those copies. Every plan the optimizer tries runs on them, in the simulator's own steps,
+    so what a plan says will happen is what the simulator then does, to the last digit
 
 The information holds the whole run. The optimizer is handed only the hours inside its horizon.
 
@@ -38,6 +39,7 @@ HERE = Path(__file__).resolve().parent
 PROOF = HERE / "lane5_proof.json"
 PROVEN_FILES = ("harness.py", "lane5.py")  # where the copies are made and where they are moved forward
 TOLERANCE = 1e-6
+MOST_CUTS = 10  # how often a battery's hour is worked out again for less energy. Two are enough at every limit tried
 
 
 def code_hash(files: Sequence[str] = PROVEN_FILES) -> str:
@@ -103,50 +105,69 @@ class Home:
         self.indoor = (out * (high - low) + low).item()
 
 
-class Temperature:
-    """The networks rolled along many plans at once, from the lasting copies' memory. A state is, for every plan and
-    home, the scaled temperatures and heat the network looks back on, and the network's running memory."""
+class Hour:
+    """One home after some hours of a trial plan: the scaled temperatures and heat its network looks back on, the
+    network's running memory, the temperature, and the hours already worked out from here, by the heat given in them."""
 
-    def __init__(self, homes: Sequence[Home], networks: Sequence, now: int, inputs: np.ndarray, indoor: np.ndarray):
-        """inputs: homes x hours ahead x the network's inputs. indoor: homes x hours ahead, used only in the hours
-        before the network takes over."""
-        first = homes[0]
-        self.networks, self.now, self.given = networks, now, indoor
-        self.heat_at, self.indoor_at, self.lookback = first.heat_at, first.indoor_at, first.network.lookback
-        self.low, self.span = (np.array([[f(h, i) for h in homes] for i in (self.heat_at, self.indoor_at)], float)
-                               for f in (lambda h, i: h.low[i], lambda h, i: h.high[i] - h.low[i]))
+    __slots__ = ("warm", "heat", "memory", "indoor", "next")
+
+    def __init__(self, warm: list, heat: list, memory: tuple, indoor: float | None = None):
+        self.warm, self.heat, self.memory, self.indoor, self.next = warm, heat, memory, indoor, {}
+
+
+class Temperature:
+    """The networks rolled along trial plans, from the lasting copies' memory, in the simulator's own steps and
+    precision: one plan and one home at a time, with gradients on, heat and temperatures in 32 bits. A different way
+    of adding up the same numbers, such as several plans in one call, is off by some 0.00001 C, and that is enough to
+    change which plan is chosen.
+
+    The same steps on the same numbers give the same answer, so an hour that plans share is worked out once. A state
+    is an Hour for every plan and home."""
+
+    def __init__(self, homes: Sequence[Home], networks: Sequence, now: int, inputs: np.ndarray, indoor: np.ndarray,
+                 heat: np.ndarray):
+        """inputs: homes x hours ahead x the network's inputs. indoor and heat: homes x hours ahead, the data file's,
+        used only in the warm up: the temperature until the network takes over, the heat while it is not ours."""
+        self.homes, self.networks, self.now, self.indoor, self.heat = homes, networks, now, indoor, heat
+        self.heat_at, self.indoor_at, self.lookback = homes[0].heat_at, homes[0].indoor_at, homes[0].network.lookback
         past = np.array([h.network._model_input for h in homes], float).transpose(0, 2, 1)[:, -self.lookback:]
         self.rows = np.concatenate([past, inputs], 1)
-        self.first = (past[:, :, self.indoor_at], past[:, 1:, self.heat_at],
-                      [tuple(m.detach().clone() for m in h.network._hidden_state) for h in homes])
+        self.first = [[Hour(past[i, :, self.indoor_at].tolist(), past[i, 1:, self.heat_at].tolist(),
+                            tuple(m.detach().clone() for m in h.network._hidden_state)) for i, h in enumerate(homes)]]
 
-    def start(self):
+    def start(self) -> list[list[Hour]]:
         return self.first
 
-    def step(self, state, k: int, delivered: np.ndarray):
-        warm, heat, memory = state
+    def step(self, state: list[list[Hour]], k: int, delivered: np.ndarray) -> tuple[list[list[Hour]], np.ndarray]:
         plans, homes = delivered.shape
-        warm = np.broadcast_to(warm, (plans, homes, self.lookback))
-        heat = np.broadcast_to(heat, (plans, homes, self.lookback - 1))
-        heat = np.concatenate([heat, ((delivered - self.low[0]) / self.span[0])[:, :, None]], 2)
+        warming = self.now + 1 + k <= WARM_UP_STEPS
+        heat = np.broadcast_to(self.heat[:, k], delivered.shape) if warming else delivered
+        after = []
+        for plan, given in zip(state if len(state) == plans else state * plans, heat.astype("float32")):
+            reached = []
+            for i, (hour, value) in enumerate(zip(plan, given)):
+                key = float(value)
+                if key not in hour.next:
+                    hour.next[key] = self.roll(i, hour, k, value)
+                reached.append(hour.next[key])
+            after.append(reached)
+        return after, np.array([[hour.indoor for hour in plan] for plan in after]).reshape(plans, homes)
+
+    def roll(self, i: int, hour: Hour, k: int, heat: np.float32) -> Hour:
+        home, network = self.homes[i], self.networks[i]
+        heats = hour.heat + [float(home.scaled(self.heat_at, heat))]
         if self.now + 1 + k < WARM_UP_STEPS:
-            value = np.broadcast_to(self.given[:, k], (plans, homes))
-            scaled = (value - self.low[1]) / self.span[1]
+            indoor, memory = float(self.indoor[i, k]), None
+            scaled = float(home.scaled(self.indoor_at, self.indoor[i, k]))
         else:
-            seen = np.empty((homes, plans, self.lookback, self.rows.shape[2]), "float32")
-            seen[:] = self.rows[:, None, k + 1:k + 1 + self.lookback]
-            seen[..., self.heat_at], seen[..., self.indoor_at] = heat.swapaxes(0, 1), warm.swapaxes(0, 1)
-            scaled, after = np.empty((plans, homes)), []
-            with torch.no_grad():
-                for i, network in enumerate(self.networks):
-                    held = memory[i]
-                    if held[0].shape[1] != plans:
-                        held = tuple(m.expand(-1, plans, -1).contiguous() for m in held)
-                    out, held = network(torch.from_numpy(seen[i]), held)
-                    scaled[:, i] = out[:, 0].numpy()
-                    after.append(held)
-            memory, value = after, scaled * self.span[1] + self.low[1]
-        return (np.concatenate([warm[:, :, 1:], scaled[:, :, None]], 2), heat[:, :, 1:], memory), value
+            shown = self.rows[i, k + 1:k + 1 + self.lookback].astype("float32")
+            shown[:, self.heat_at], shown[:, self.indoor_at] = heats, hour.warm
+            with torch.enable_grad():
+                out, memory = network(torch.from_numpy(shown)[None], hour.memory)
+            low, high = home.low[self.indoor_at], home.high[self.indoor_at]
+            indoor, scaled = (out * (high - low) + low).item(), out.item()
+            memory = tuple(m.detach() for m in memory)
+        return Hour(hour.warm[1:] + [scaled], heats[1:], memory or hour.memory, indoor)
 
 
 class Battery:
@@ -154,7 +175,8 @@ class Battery:
     efficiency and the capacity left after wear, which are all the simulator's battery carries from hour to hour.
 
     The simulator takes the efficiency from what was asked, also when less could move. The optimizer sends what moved.
-    So where a limit cut the energy, the hour is worked out again for what would be sent."""
+    So where a limit cut the energy, the hour is worked out again for what would be sent. What is returned as moved is
+    the energy that gave the charge, as it would be sent: a fraction of the capacity."""
 
     def __init__(self, homes: Sequence[Home], trials: Sequence):
         self.trials = trials
@@ -173,14 +195,16 @@ class Battery:
             soc, balance, used = b.soc, b.energy_balance, b.electricity_consumption
             for j, (charge, efficiency, capacity, energy) in enumerate(zip(*(v[i] for v in given))):
                 soc[0] = charge
-                for _ in range(2):
+                for _ in range(MOST_CUTS):
                     used[1] = 0.0
                     b._efficiency_history, b._capacity_history = [efficiency], [capacity]
-                    b.charge(energy)
-                    if abs(energy - balance[1]) <= TOLERANCE:
+                    b.charge(energy / b.capacity * b.capacity if b.capacity else energy)
+                    if np.float32(energy) == balance[1]:
                         break
-                    energy = float(balance[1])
-                out[:, i, j] = soc[1], b._efficiency_history[-1], b._capacity_history[-1], balance[1]
+                    moved, energy = energy, float(balance[1])
+                else:
+                    energy = moved  # what was last asked, and so what gave this charge
+                out[:, i, j] = soc[1], b._efficiency_history[-1], b._capacity_history[-1], energy
         charge, efficiency, capacity, moved = (v.T.reshape(shape) for v in out)
         return (charge, efficiency, capacity), charge, moved
 
@@ -268,9 +292,11 @@ class Lane5:
         return View(
             other=f.other[:, ahead].copy(), solar=f.solar[:, ahead].copy(), setpoint=f.setpoint[:, ahead].copy(),
             target=f.target[ahead].copy(), released=np.ones(hours, bool),
-            cop=np.stack([h.heat_pump.get_cop(f.outdoor[ahead], heating=True) for h in self.homes]).astype(float),
+            cop=np.array([[float(h.heat_pump.get_cop(t, heating=True)) for t in f.outdoor[ahead]]
+                          for h in self.homes]),  # an hour at a time, which the simulator does in 64 bits
             warm_up_heat=warm_up(f.warm_up_electricity),
             error_high=np.zeros((homes, HORIZON)), error_low=np.zeros((homes, HORIZON)),
             miss=np.zeros(homes), usable=np.ones(homes, bool),
-            temperature=Temperature(self.homes, networks, now, f.inputs[:, ahead].copy(), warm_up(f.warm_up_indoor)),
+            temperature=Temperature(self.homes, networks, now, f.inputs[:, ahead].copy(), warm_up(f.warm_up_indoor),
+                                    warm_up(f.warm_up_heat)),
             battery=Battery(self.homes, batteries))

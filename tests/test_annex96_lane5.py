@@ -218,10 +218,41 @@ def test_a_trial_gives_what_the_lasting_copies_then_do(hours):
             sent = trial[k][2][plan] / 10.0  # the optimizer sends what would move, not what it asked for
             real.advance(dict(zip("ab", sent)), dict(zip("ab", heating[plan, :, k])))
             for i, home in enumerate(real.homes):
-                assert trial[k][0][plan, i] == pytest.approx(home.indoor, abs=2e-4)
-                assert trial[k][1][plan, i] == pytest.approx(home.charge, abs=1e-6)
-                assert trial[k][2][plan, i] == pytest.approx(home.battery.electricity_consumption[hours + 1 + k],
-                                                             abs=1e-6)
+                assert trial[k][0][plan, i] == home.indoor and trial[k][1][plan, i] == home.charge
+                assert np.float32(trial[k][2][plan, i]) == home.battery.electricity_consumption[hours + 1 + k]
+
+
+def test_the_same_heating_gives_the_same_numbers_however_many_plans_are_tried():
+    controller, _, env = begun(fakes.neighborhood(3))
+    drive(controller, env, 20)
+    controller.advance(*controller.taken)
+    heat = np.random.default_rng(6).uniform(0, 12, (25, 2, 12))
+    heat[7] = heat[0]
+    heat[9, :, :6] = heat[0, :, :6]
+
+    def rolled(plans):
+        temperature = controller.view(20).temperature
+        state, out = temperature.start(), []
+        for k in range(12):
+            state, indoor = temperature.step(state, k, plans[:, :, k])
+            out.append(indoor)
+        return np.stack(out, 2)
+
+    together = rolled(heat)
+    assert (together[7] == together[0]).all() and (together[9, :, :6] == together[0, :, :6]).all()
+    assert (together[9, :, 6:] != together[0, :, 6:]).any()
+    for i in (0, 9, 24):
+        assert (rolled(heat[i:i + 1])[0] == together[i]).all()
+
+
+def test_the_networks_are_only_ever_asked_about_one_plan():
+    controller, _, env = begun()
+    sizes = set()
+    for network, _ in controller.trials:
+        forward = network.forward
+        network.forward = lambda x, h, forward=forward: sizes.add((len(x), torch.is_grad_enabled())) or forward(x, h)
+    drive(controller, env, 3)
+    assert sizes == {(1, True)}
 
 
 # Whole runs
