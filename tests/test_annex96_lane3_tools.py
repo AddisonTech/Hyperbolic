@@ -200,26 +200,79 @@ def test_the_list_has_59_different_settings_with_batteries_only_first_and_the_mi
             assert len(pairs) == 9 and set(pairs.values()) == {times}
 
 
-def test_runs_are_refused_out_of_order_or_twice():
-    content = {"settings_to_try": tune.settings_to_try(), "runs": [], "batteries_only_differs_from_lane_1": None}
-    tune.allowed(content, [1])
-    for numbers in ([], [2], [1, 2], [0], [60]):
+SAME = {"decisions": 743, "different_battery": 0, "different_heating": 0, "not_solved": 0}
+
+
+def recorded(**replay):
+    proof = {"optimizer_commit": "c1", "as_recorded": SAME, "with_the_switch": {**SAME, **replay}}
+    return {"settings_to_try": tune.settings_to_try(), "runs": [{"run": 1}, {"run": 2}],
+            "corrected_optimizer": {"run_1_replay": proof, "runs": []}}
+
+
+def test_no_corrected_run_before_run_1_is_proven_for_this_optimizer():
+    tune.allowed(recorded(), [2], "c1")
+    without = {k: v for k, v in recorded().items() if k != "corrected_optimizer"}
+    for content, commit in ((without, "c1"), (recorded(), "c2"), (recorded(different_battery=1), "c1"),
+                            (recorded(different_heating=1), "c1"), (recorded(decisions=742), "c1")):
         with pytest.raises(SystemExit):
-            tune.allowed(content, numbers)
-    content["runs"], content["batteries_only_differs_from_lane_1"] = [{"run": 1}], ["indoor_c"]
-    with pytest.raises(SystemExit):
-        tune.allowed(content, [2])
-    content["batteries_only_differs_from_lane_1"] = []
-    tune.allowed(content, [2])
+            tune.allowed(content, [2], commit)
+
+
+def test_corrected_runs_come_middle_first_never_twice_and_never_past_60():
+    content = recorded()
+    for numbers in ([], [1], [3], [2, 3], [60]):
+        with pytest.raises(SystemExit):
+            tune.allowed(content, numbers, "c1")
+    content["corrected_optimizer"]["runs"] = [{"run": 2}]
+    tune.allowed(content, list(range(3, 60)), "c1")  # 2 made at first, 1 corrected and 57 more: 60
     with pytest.raises(SystemExit, match="recorded already"):
-        tune.allowed(content, [1])
-    with pytest.raises(SystemExit, match="not the one"):
-        tune.allowed({**content, "settings_to_try": content["settings_to_try"][:-1]}, [2])
+        tune.allowed(content, [2], "c1")
+    content["runs"].append({"run": 0})
+    with pytest.raises(SystemExit, match="at most 60"):
+        tune.allowed(content, list(range(3, 60)), "c1")
 
 
-def test_the_report_counts_fallbacks_and_cut_batteries():
+def test_the_first_run_2_can_not_be_kept():
+    def run(number, score, **more):
+        return {"run": number, "deciding_number": score, "comfort_condition_met": True, **more}
+
+    content = {"runs": [run(1, 9.0), run(2, 1.0)], "corrected_optimizer": {"runs": [run(2, 8.0, new=True)]}}
+    assert tune.kept(tune.can_be_kept(content)) == run(2, 8.0, new=True)
+    content["corrected_optimizer"]["runs"] = []
+    assert tune.kept(tune.can_be_kept(content)) == run(1, 9.0)
+
+
+def test_the_first_two_runs_are_still_recorded_as_they_were():
+    runs = json.loads(tune.TUNING.read_text())["runs"]
+    assert [(r["run"], r["deciding_number"], r["code_commit"][:7], r["log_sha256"][:8]) for r in runs] == [
+        (1, 15.94088, "1994d59", "456ae0ff"), (2, 20.000116, "acd9707", "8cf1417e")]
+    assert tune.log_path(2).name == "lane3_tuning_02_corrected.jsonl"
+
+
+def test_the_offline_comparison_sees_any_difference():
+    class Repeats:
+        def __init__(self, battery):
+            self.battery = battery
+
+        def start(self, info):
+            assert info.homes == ("a",) and info.lane_5_information is None
+
+        def act(self, shown):
+            assert shown.observations == {"a": {"x": float(shown.step)}} and shown.targets[1] == 5.0
+            return hs.Decision({"a": self.battery}, dict(shown.thermostat), {"solve_status": "ok"})
+
+    rows = [{"step": t, "home": "a", "obs_x": float(t), "shown_thermostat_heating": 0.1,
+             "battery_action_requested": 0.2, "heating_action_requested": 0.1} for t in range(24)]
+    log = {"header": {"homes": ["a"], "steps": 24, "equipment": {"a": SIZE}}, "home_rows": rows,
+           "target_kwh": [5.0] * 24}
+    assert tune.decisions_that_differ(Repeats(0.2), log) == {**SAME, "decisions": 23}
+    assert tune.decisions_that_differ(Repeats(0.2 + 1e-16 * 2), log)["different_battery"] == 23
+
+
+def test_the_report_counts_fallbacks_cut_batteries_and_accepted_steps():
     names = ("plan_past_limits_home_hours", "plan_past_limits_degree_hours", "plan_added_home_hours_outside_band",
-             "homes_held_to_thermostat", "simplex_iterations")
+             "homes_held_to_thermostat", "simplex_iterations", "homes_held_by_margins", "homes_held_by_surprise",
+             *mpc.COUNTS)
     hours = [{"solve_status": s, **dict.fromkeys(names, v)} for s, v in (("ok", 2), ("fallback: solver", None),
                                                                         ("ok", 3))]
     log = {"hour_rows": [*hours, {"solve_status": None}],
@@ -228,3 +281,5 @@ def test_the_report_counts_fallbacks_and_cut_batteries():
     out = tune.plan_numbers(log)
     assert out["solve_status"] == {"ok": 2, "fallback: solver": 1} and out["fallback_hours"] == 1
     assert out["hours_with_a_battery_request_cut"] == 1 and out["predicted"]["plan_past_limits_home_hours"] == 5
+    assert out["steps"] == dict.fromkeys(mpc.COUNTS, 5)
+    assert out["homes_held_by_margins_from_the_start"] == 2 and out["homes_held_by_surprise_at_the_end"] == 3

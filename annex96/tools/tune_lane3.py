@@ -1,13 +1,18 @@
-"""Lane 3's tuning on January (lane3_design.md, g). The list of settings is written and committed first.
+"""Lane 3's tuning on January (lane3_design.md, g). The list of settings was written and committed first.
 
-    python annex96/tools/tune_lane3.py --write-list
-    python annex96/tools/tune_lane3.py 1          batteries only, first and alone
-    python annex96/tools/tune_lane3.py 2          the middle setting, alone: the timed run
+    python annex96/tools/tune_lane3.py --prove-run-1
+    python annex96/tools/tune_lane3.py 2          the middle setting, first and alone
     python annex96/tools/tune_lane3.py 3-59
 
-Run 1 has to give lane 1's temperatures and heating in every home and hour, or nothing else is run. Every run is
-recorded as it finishes, and a recorded run is never made again. The setting kept is chosen as lane 2's was: the
-lowest January deciding number among the runs that meet the comfort condition against lane 1.
+Runs 1 and 2 were made with the first optimizer and stay in lane3_tuning.json under runs, as they were. The optimizer
+was then corrected after run 2 had been inspected (lane3_design.md, "Change made after inspecting run 2"). Settings 2
+to 59 are run with the corrected one. Their records are under corrected_optimizer, with logs named
+lane3_tuning_NN_corrected. That makes 60 runs in all.
+
+Nothing is run before --prove-run-1 has shown, offline from run 1's log, that the corrected optimizer decides exactly
+what run 1 did in every hour. Every run is recorded as it finishes, and a recorded run is never made again. The
+setting kept is chosen as lane 2's was: the lowest January deciding number among the runs that meet the comfort
+condition against lane 1. Run 1 and the corrected runs can be kept. The first run 2 can not.
 """
 
 from __future__ import annotations
@@ -15,7 +20,9 @@ from __future__ import annotations
 import argparse
 import collections
 import ctypes
+import hashlib
 import json
+import subprocess
 import sys
 from ctypes import wintypes
 from multiprocessing import Pool
@@ -28,10 +35,11 @@ import harness  # noqa: E402
 import scorer  # noqa: E402
 from january_checks import rounded  # noqa: E402
 from lane3 import Lane3  # noqa: E402
-from mpc import OK, SETTINGS  # noqa: E402
-from tune_lane2 import LANE_1, LANE_1_LOG, differs_from_lane_1, kept  # noqa: E402
+from mpc import COUNTS, OK, SETTINGS  # noqa: E402
+from tune_lane2 import LANE_1, kept  # noqa: E402
 
 TUNING = HERE / "lane3_tuning.json"
+RUN_1_LOG = harness.RUNS / "lane3_tuning_01.jsonl"
 MOST_RUNS = 60
 WORKERS = 7
 VALUES = {
@@ -60,7 +68,47 @@ def settings_to_try() -> list[dict]:
 
 
 def log_path(number: int) -> Path:
-    return harness.RUNS / f"lane3_tuning_{number:02d}.jsonl"
+    """The log of a run with the corrected optimizer. The first runs' logs have no _corrected in their names."""
+    return harness.RUNS / f"lane3_tuning_{number:02d}_corrected.jsonl"
+
+
+def optimizer_commit() -> str:
+    """The last commit that changed anything lane 3 decides with."""
+    files = ["annex96/" + name for name in ("mpc.py", "lane3.py", "lane3_parameters.json")]
+    return subprocess.run(["git", "log", "-1", "--format=%H", "--", *files], cwd=HERE.parent, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def decisions_that_differ(controller, log: dict) -> dict:
+    """Shows a controller every hour of a log and compares what it asks for with what the log says was asked for.
+
+    No simulator. Exact: the log's numbers read back as the same floats.
+    """
+    header, homes = log["header"], log["header"]["homes"]
+    controller.start(harness.RunInfo(tuple(homes), header["steps"], header["equipment"]))
+    out = {"decisions": 0, "different_battery": 0, "different_heating": 0, "not_solved": 0}
+    for step in range(header["steps"] - 1):
+        rows = log["home_rows"][step * len(homes):(step + 1) * len(homes)]
+        decision = controller.act(harness.Shown(
+            step, {r["home"]: {k[4:]: v for k, v in r.items() if k.startswith("obs_")} for r in rows},
+            harness.released_targets(log["target_kwh"], step),
+            {r["home"]: r["shown_thermostat_heating"] for r in rows}))
+        out["decisions"] += 1
+        out["different_battery"] += any(decision.battery[r["home"]] != r["battery_action_requested"] for r in rows)
+        out["different_heating"] += any(decision.heating[r["home"]] != r["heating_action_requested"] for r in rows)
+        out["not_solved"] += decision.events["solve_status"] != OK
+    return out
+
+
+def prove(way: tuple[str, dict]) -> tuple[str, dict]:
+    name, settings = way
+    return name, decisions_that_differ(Lane3(**settings), harness.read_log(RUN_1_LOG))
+
+
+def proven(replay: dict | None) -> bool:
+    return replay is not None and all(
+        r["decisions"] == 743 and not (r["different_battery"] or r["different_heating"] or r["not_solved"])
+        for r in (replay["as_recorded"], replay["with_the_switch"]))
 
 
 def peak_memory_mb() -> float | None:
@@ -89,13 +137,16 @@ def plan_numbers(log: dict) -> dict:
     cut = {r["step"] for r in log["home_rows"] if r["battery_action_requested"] != r["battery_action_applied"]}
     states = dict(collections.Counter(r["solve_status"] for r in hours))
 
-    def total(name):
+    def total(name):  # an hour that fell back has no counts
         return sum(r[name] or 0 for r in hours)
 
     return {
         "solve_status": states, "fallback_hours": len(hours) - states.get(OK, 0),
         "hours_with_a_battery_request_cut": len(cut),
         "homes_held_to_thermostat_at_the_end": hours[-1]["homes_held_to_thermostat"],
+        "homes_held_by_margins_from_the_start": hours[0]["homes_held_by_margins"],
+        "homes_held_by_surprise_at_the_end": hours[-1]["homes_held_by_surprise"],
+        "steps": {n: total(n) for n in COUNTS},
         "simplex_iterations_most_in_an_hour": max(r["simplex_iterations"] or 0 for r in hours),
         "predicted": {n: total(n) for n in ("plan_past_limits_home_hours", "plan_past_limits_degree_hours",
                                             "plan_added_home_hours_outside_band")},
@@ -114,7 +165,8 @@ def one(task: tuple[int, dict]) -> dict:
         "percent_outside": result["score"]["comfort"]["percent_outside"],
         **plan_numbers(harness.read_log(result["path"])),
         "seconds": result["seconds"], "peak_memory_mb": peak_memory_mb(),
-        "code_commit": result["code_commit"], "clean_tree": result["clean_tree"], "log_sha256": result["sha256"],
+        "code_commit": result["code_commit"], "optimizer_commit": optimizer_commit(),
+        "clean_tree": result["clean_tree"], "log": result["path"].name, "log_sha256": result["sha256"],
     }
 
 
@@ -125,53 +177,68 @@ def save(content: dict) -> None:
     beside.replace(TUNING)
 
 
-def allowed(content: dict, numbers: list[int]) -> None:
+def allowed(content: dict, numbers: list[int], optimizer: str) -> None:
     """Stops unless these runs may be made now."""
-    listed, done = content["settings_to_try"], {r["run"] for r in content["runs"]}
-    if listed != settings_to_try() or len(listed) > MOST_RUNS:
+    listed, corrected = content["settings_to_try"], content.get("corrected_optimizer")
+    if listed != settings_to_try():
         raise SystemExit("the list is not the one this tool writes")
-    if not numbers or not set(numbers) <= set(range(1, len(listed) + 1)):
-        raise SystemExit(f"runs are numbered 1 to {len(listed)}")
+    if not numbers or not set(numbers) <= set(range(2, len(listed) + 1)):
+        raise SystemExit(f"the corrected optimizer runs settings 2 to {len(listed)}")
+    if corrected is None or not proven(corrected["run_1_replay"]):
+        raise SystemExit("run 1 has to be proven first, with no difference")
+    if corrected["run_1_replay"]["optimizer_commit"] != optimizer:
+        raise SystemExit("the optimizer has changed since run 1 was proven")
+    done = {r["run"] for r in corrected["runs"]}
     if set(numbers) & done:
         raise SystemExit(f"recorded already: {sorted(set(numbers) & done)}")
-    if numbers != [1] and content["batteries_only_differs_from_lane_1"] != []:
-        raise SystemExit("batteries only comes first and alone, and has to be exactly lane 1")
+    if numbers != [2] and 2 not in done:
+        raise SystemExit("the middle setting comes first and alone")
+    if len(content["runs"]) + len(done) + len(numbers) > MOST_RUNS:
+        raise SystemExit(f"at most {MOST_RUNS} runs in all")
+
+
+def can_be_kept(content: dict) -> list[dict]:
+    """Run 1 and the corrected runs. The first run 2 was made with an optimizer that is no longer used."""
+    return [r for r in content["runs"] if r["run"] == 1] + content["corrected_optimizer"]["runs"]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("runs", nargs="?", default="", help="a number, or a first and a last one: 3-59")
-    parser.add_argument("--write-list", action="store_true")
+    parser.add_argument("--prove-run-1", action="store_true")
     args = parser.parse_args()
-    if args.write_list:
-        if TUNING.exists():
-            raise SystemExit("the list is written already")
-        save({"settings_to_try": settings_to_try(), "batteries_only_differs_from_lane_1": None, "runs": [],
-              "kept": None})
-        return 0
     content = json.loads(TUNING.read_text())
+    if not harness.code_state()[1]:
+        raise SystemExit("commit the code first")
+    if args.prove_run_1:
+        if content.get("corrected_optimizer", {"runs": []})["runs"]:
+            raise SystemExit("runs have been made since")
+        if hashlib.sha256(RUN_1_LOG.read_bytes()).hexdigest() != content["runs"][0]["log_sha256"]:
+            raise SystemExit("run 1's log is not the one recorded")
+        middle = {**content["settings_to_try"][1], "batteries_only": True}
+        with Pool(2) as pool:
+            found = dict(pool.map(prove, [("as_recorded", content["settings_to_try"][0]), ("with_the_switch", middle)]))
+        replay = {"optimizer_commit": optimizer_commit(), "log_sha256": content["runs"][0]["log_sha256"], **found}
+        content["corrected_optimizer"] = {"run_1_replay": replay, "runs": []}
+        save(content)
+        print(json.dumps(replay, indent=1))
+        return 0 if proven(replay) else 1
     ends = [int(x) for x in args.runs.split("-") if x]
     numbers = list(range(ends[0], ends[-1] + 1)) if ends else []
-    allowed(content, numbers)
-    if not harness.code_state()[1]:
-        raise SystemExit("commit the list and the code first")
+    allowed(content, numbers, optimizer_commit())
+    corrected = content["corrected_optimizer"]
     # A new process for each run, so that its peak memory is its own.
     tasks = [(n, content["settings_to_try"][n - 1]) for n in numbers]
     with Pool(min(WORKERS, len(tasks)), maxtasksperchild=1) as pool:
         for r in pool.imap_unordered(one, tasks, chunksize=1):
-            content["runs"] = sorted([*content["runs"], r], key=lambda r: r["run"])
-            if r["run"] == 1:
-                content["batteries_only_differs_from_lane_1"] = differs_from_lane_1(
-                    harness.read_log(log_path(1)), harness.read_log(LANE_1_LOG))
+            corrected["runs"] = sorted([*corrected["runs"], r], key=lambda r: r["run"])
             save(content)
             met = "met " if r["comfort_condition_met"] else "FAIL"
             print(f"{r['run']:2d} {r['deciding_number']:7.3f} comfort {met}"
                   f" {r['largest_extra_hours_in_a_home']:4d} {r['percent_outside']:5.1f}% {r['seconds']:6.0f} s "
                   f"{r['peak_memory_mb'] or 0:5.0f} MB {r['solve_status']}", flush=True)
-    if content["batteries_only_differs_from_lane_1"]:
-        raise SystemExit(f"batteries only is not lane 1 in {content['batteries_only_differs_from_lane_1']}")
-    if len(content["runs"]) == len(content["settings_to_try"]):
-        content["kept"] = kept(content["runs"])
+    if len(corrected["runs"]) == len(content["settings_to_try"]) - 1:
+        content["kept"] = kept(can_be_kept(content))
         save(content)
     return 0
 
