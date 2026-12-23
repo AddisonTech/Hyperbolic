@@ -335,3 +335,40 @@ Mean absolute error of the built in forecasts, using only pairs where both hours
 | 6 | 738 | 0.15 C | 1.5 W/m2 | 0.3 W/m2 |
 | 12 | 732 | 0.32 C | 3.4 W/m2 | 0.8 W/m2 |
 | 24 | 720 | 0.67 C | 6.0 W/m2 | 1.4 W/m2 |
+
+### 2026-12-23: Gate 5, lane 3's tuning and freeze
+
+Lane 3 is frozen at setting 53. Lane 5 is not built, no diagnostic run has been made, and the spending gate has not been read. The design is in `lane3_design.md`, the model check in `lane3_model_check.json`, and every tuning run in `lane3_tuning.json`.
+
+#### The optimizer was corrected after a result had been seen
+
+- 59 settings were listed and committed before any of them was run. Run 1 was batteries only. Its temperatures and heating were exactly lane 1's in every home and hour, and its deciding number is 15.94. Run 2 was the middle setting. It was free to move heat as well, and it did worse: 20.00.
+- **Why.** The optimizer took one step for the heating and the batteries of all homes together. When one or two homes would have gone past their comfort limit, the step was refused for the whole neighborhood, batteries included.
+- **The correction.** Battery steps and heating steps are accepted separately, and heating one home at a time. Every plan is still rebuilt with the models and has to lower the same objective for the whole neighborhood. The objective, the models, the limits, the six numbers and the list of settings did not change. The new rule was tried on 90 logged hours of run 2, without a simulator run, before it was written into the design. The design was amended and committed before the code was changed.
+- **Run 1 stayed eligible.** Fed run 1's log without the simulator, the corrected optimizer gave its battery and heating actions exactly in all 743 decisions.
+- **The original run 2 could not be kept.** It was made with an optimizer that is no longer used. It stays recorded as it was. Settings 2 to 59 were then run with the corrected optimizer, the middle one first and alone. It gave 11.85.
+- That makes 60 runs, the same number lane 2 received.
+
+#### Tuning
+
+- 59 runs were eligible: run 1 and the 58 with the corrected optimizer. **50 meet the comfort condition.** The nine settings that fail are 3, 17, 19, 20, 22, 23, 28, 43 and 44, with 9 to 20 extra hours in their worst home, where 7 are allowed.
+- **Kept: setting 53,** by lane 2's rule, unchanged: the lowest January deciding number among the runs that meet the comfort condition. `margin_high` 0.5, `margin_low` 1.5, `surprise_c` 5, `heat_price` 0.03, `stored_value` 0, `tomorrow_weight` 1.0. It is also the lowest of all 59.
+- In the 58 runs no solve failed, the fallback was never used and the harness cut no battery request.
+- Lane 2's kept run and lane 3's kept setting are both numbered 53. That is a coincidence. They are different lists.
+
+| January | Lane 1 | Lane 2 | Lane 3, setting 53 |
+|---|---|---|---|
+| Deciding number (mean daily CV-RMSE) | 35.83 | 15.59 | 11.44 |
+| Comfort condition | reference | met, worst home 7 extra hours | met, no home has extra hours |
+| Home hours above 24 C | 306 | 560 | 680 |
+| Heat pump energy | 60,075 kWh | 61,932 kWh (+3.1%) | 62,223 kWh (+3.6%) |
+| Total energy, floored | 68,788 kWh | 72,195 kWh (+5.0%) | 73,872 kWh (+7.4%) |
+
+These are from the tuning run of setting 53. The official runs of lane 3 have not been made.
+
+#### What this does not show
+
+- **The lead is small and the month is the same.** Setting 53 leads setting 47 by 0.03. It was the best of 59 on the same January that lane 3's models were fitted on. So 11.44 is likely to flatter lane 3 compared with a month it has not seen.
+- **It comes from the riskiest part of the list.** In the two balanced sets, settings 15 to 59, only 8 of the 15 runs with `margin_high` at 0.5 meet the comfort condition, against 14 of 15 at 1.0 and 15 of 15 at 1.5. Setting 16 differs from it only in `margin_low` and meets the condition with 6 extra hours. So lane 3 may not meet the condition in February.
+- **More hours are too warm.** Hours above 24 C are 680 against lane 1's 306. The condition is met because each home has no more hours outside the band in total: the added heat takes away at least as many cold hours as it adds warm ones.
+- It uses more energy than lane 1: 3.6 percent more in the heat pumps and 7.4 percent more in floored load.
