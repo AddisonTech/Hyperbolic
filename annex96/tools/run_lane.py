@@ -2,7 +2,7 @@
 
     python annex96/tools/run_lane.py 1 --name lane1_proof
     python annex96/tools/run_lane.py 5 --name lane5 --folder part2 --official
-    python annex96/tools/run_lane.py diagnostic --folder part2
+    python annex96/tools/run_lane.py diagnostic --folder part2_diagnostic
 
 Logs go to annex96_runs in the home folder, or a folder in it, as <name>_a.jsonl and <name>_b.jsonl. Both are the same
 run: a run number is only for a lane that differs from run to run. Lane 1 is also compared with lane1_january.json. An
@@ -94,6 +94,10 @@ def main() -> int:
     print(f"log {a['sha256']}, repeat {'identical' if same else 'DIFFERENT'}")
     print(f"deciding number {a['score']['tracking']['deciding_number']:.6f}, "
           f"seconds {a['seconds']:.1f} and {b['seconds']:.1f}")
+    for r in (a, b):
+        if "checks" in r:
+            print(f"{r['checks']['log']}: {r['checks']['hours_compared']} hours compared with the simulator, "
+                  f"largest difference {r['checks']['largest_difference']}")
     wrong = [] if same else ["the two logs"]
     if args.lane == 1:
         wrong += lane_1_differences(a)

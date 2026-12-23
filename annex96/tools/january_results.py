@@ -7,7 +7,9 @@ rows of data. No simulation is run.
 
 The logs are those of part 2: lanes 1, 2, 3 and 5, twice each, all from one commit. Before anything is written, lanes 1
 and 2 have to repeat what was recorded in part 1, and lane 3 has to repeat the tuning run it was frozen at. Then the
-spending gate is read from the unrounded scores.
+spending gate is read from the unrounded scores. Lane 5's own copies of the homes have to have been compared with the
+simulator in every hour of both its runs, and the diagnostic run has to come from the same commit. Only its commit is
+read here: it has no part in any number.
 """
 
 from __future__ import annotations
@@ -28,11 +30,14 @@ import runner  # noqa: E402
 import scorer  # noqa: E402
 from january_checks import rounded  # noqa: E402
 from lane1_check import comfort_numbers  # noqa: E402
+from lane5 import TOLERANCE  # noqa: E402
 
 OUTPUT = HERE / "january_results.json"
 TUNING = HERE / "lane3_tuning.json"
 FOLDER = harness.RUNS / "part2"
+DIAGNOSTIC_LOG = harness.RUNS / "part2_diagnostic" / f"{harness.DIAGNOSTIC}.jsonl"
 LANES = (1, 2, 3, 5)
+CHECKED = ("indoor_c", "battery_soc")
 LANE_4_FROM = 10.0  # percent. PREREG.md, Spending gate
 LEADS = {1: 6, 2: 12, 3: 24}  # forecast column to hours ahead
 SCANNED_LEADS = 48
@@ -114,6 +119,28 @@ def lane_result(lane: int, lane_1: dict | None) -> dict:
     return out
 
 
+def lane_5_checks(steps: int = runner.LAST_JANUARY_STEP + 1, homes: int = 25) -> dict:
+    """How far lane 5's copies were from the simulator, the most over both runs. Every hour and home has to be in."""
+    largest = dict.fromkeys(CHECKED, 0.0)
+    for x in "ab":
+        path = FOLDER / f"lane5_{x}.jsonl"
+        found = json.loads(harness.check_path(path).read_text())
+        if found["log_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
+            raise SystemExit(f"{path.name}: the check is not of this log")
+        if (found["hours_compared"], found["homes"]) != (steps, homes) or not all(
+                found["largest_difference"][k] <= TOLERANCE for k in CHECKED):
+            raise SystemExit(f"{path.name}: the copies were not within {TOLERANCE} of the simulator in every hour")
+        largest = {k: max(v, found["largest_difference"][k]) for k, v in largest.items()}
+    return {"hours_compared": steps, "homes": homes, "largest_difference": largest}
+
+
+def same_commit(lanes: Mapping[int, dict]) -> bool:
+    """Whether every lane and the diagnostic run were run from one clean commit."""
+    with open(DIAGNOSTIC_LOG, encoding="ascii") as f:
+        header = json.loads(next(f))
+    return header["clean_tree"] and {r["code_commit"] for r in lanes.values()} == {header["code_commit"]}
+
+
 def spending_gate(cv3: float, cv5: float) -> dict:
     """PREREG.md, Spending gate. Read from unrounded numbers, and the number alone decides."""
     improvement = (cv3 - cv5) / cv3 * 100
@@ -157,8 +184,9 @@ def main() -> int:
     lanes = {}
     for lane in LANES:
         lanes[lane] = lane_result(lane, lanes.get(1))
-    if len({r["code_commit"] for r in lanes.values()}) != 1:
-        raise SystemExit("the lanes were not run from the same commit")
+    if not same_commit(lanes):
+        raise SystemExit("the lanes and the diagnostic run were not all run from the same clean commit")
+    checks = lane_5_checks()
     # Lane 1 against itself, so that every lane has the same entries.
     lanes[1] = lane_result(1, lanes[1])
     wrong = not_repeated(lanes)
@@ -168,7 +196,9 @@ def main() -> int:
     print("lanes 1 and 2 repeat part 1, and lane 3 its tuning run. Spending gate, unrounded:", gate)
     content = {"month": "January", "lanes": {str(k): v for k, v in lanes.items()}, "spending_gate": gate,
                "forecast_check": forecast_check()}
-    OUTPUT.write_bytes((json.dumps(rounded(content), indent=2) + "\n").encode())
+    content = rounded(content)
+    content["lanes"]["5"]["copies_against_the_simulator"] = checks  # not rounded: the limit is at the sixth decimal
+    OUTPUT.write_bytes((json.dumps(content, indent=2) + "\n").encode())
     print(f"wrote {OUTPUT.name}")
     return 0
 
