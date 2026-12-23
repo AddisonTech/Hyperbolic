@@ -22,6 +22,9 @@ from mpc import HORIZON, Law, Planner, View
 from scorer import HOURS
 
 PARAMETERS = Path(__file__).resolve().parent / "lane3_parameters.json"
+# Frozen after 60 January runs: setting 53 in lane3_tuning.json, run with the corrected optimizer.
+FROZEN = {"margin_high": 0.5, "margin_low": 1.5, "surprise_c": 5.0, "heat_price": 0.03, "stored_value": 0.0,
+          "tomorrow_weight": 1.0}
 LEADS = (6, 12, 24)
 OUTDOOR, SUN = "outdoor_dry_bulb_temperature", "direct_solar_irradiance"
 OTHER_LOAD_DAYS, SOLAR_DAYS, ERROR_DAYS = 7, 10, 7

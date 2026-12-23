@@ -249,6 +249,21 @@ def test_the_first_two_runs_are_still_recorded_as_they_were():
     assert tune.log_path(2).name == "lane3_tuning_02_corrected.jsonl"
 
 
+def test_the_frozen_setting_is_the_one_the_rule_keeps():
+    content = json.loads(tune.TUNING.read_text())
+    first, corrected = content["runs"], content["corrected_optimizer"]["runs"]
+    assert len(first) + len(corrected) == tune.MOST_RUNS
+    assert [r["run"] for r in first] == [1, 2] and [r["run"] for r in corrected] == list(range(2, 60))
+    assert all(r["settings"] == content["settings_to_try"][r["run"] - 1] for r in first + corrected)
+    # The rule, written out: run 1 and the corrected runs, comfort condition met, lowest deciding number.
+    met = sorted((r["deciding_number"], r["run"]) for r in [first[0], *corrected] if r["comfort_condition_met"])
+    assert len(met) == 50 and met[0][1] == 53 and met[0][0] < met[1][0]
+    best = tune.kept(tune.can_be_kept(content))
+    assert best == content["kept"] == corrected[51]
+    assert lane3.FROZEN == best["settings"] == content["settings_to_try"][52]
+    assert tuple(lane3.FROZEN) == mpc.SETTINGS
+
+
 def test_the_offline_comparison_sees_any_difference():
     class Repeats:
         def __init__(self, battery):
