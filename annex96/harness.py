@@ -61,6 +61,7 @@ file with the optimizer's solve time each hour. Clock times differ from run to r
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib.metadata
 import json
@@ -78,6 +79,8 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import numpy as np  # noqa: E402
+
 import runner  # noqa: E402
 import scorer  # noqa: E402
 
@@ -87,6 +90,8 @@ ENVIRONMENT = HERE / "environment.txt"
 BATTERY, HEATING = "electrical_storage", "heating_device"
 THERMOSTAT_KP, THERMOSTAT_KI = 0.01, 0.05  # lane 1, fixed by Amendment 1
 WARM_UP_STEPS = 14  # heating actions that land in steps 1 to 14 have no effect
+DIAGNOSTIC = "diagnostic_real_future"  # the one declared run that is not a lane (lane3_design.md, h)
+HEAT_INPUT, INDOOR_INPUT = "heating_demand", "indoor_dry_bulb_temperature"  # what the network is told of a home's hour
 LOG_FORMAT = 4  # 1 had solve_seconds in the log. 2 had no columns for the plan. 3 had none for its acceptance
 
 HOME_COLUMNS = (
@@ -119,7 +124,7 @@ class RunInfo:
     homes: tuple
     steps: int
     equipment: Mapping[str, Mapping[str, float]]
-    lane_5_information: Any = None  # see lane_5_information() below. None for every other lane
+    lane_5_information: Any = None  # a Lane5Information for lane 5, None for lanes 1 to 4
 
 
 @dataclass(frozen=True)
@@ -142,12 +147,111 @@ class Decision:
     solve_seconds: float | None = None  # goes to the timing file
 
 
-def lane_5_information(env, controller) -> None:
-    """THE PLACE FOR LANE 5. The real future and the home models would be collected here and passed on in RunInfo.
+@dataclass(frozen=True)
+class HomeModels:
+    """Deep copies of the simulator's own objects for one home, as they are after the reset."""
 
-    Not built. It gives every controller None.
+    network: Any  # the temperature network, with its running memory and its input window
+    heat_pump: Any
+    battery: Any
+
+
+@dataclass(frozen=True)
+class Lane5Information:
+    """The real future and the simulator's own home models (lane3_design.md, h). Copies only. Homes in run order.
+
+    It holds the whole run. Lane 5 hands its optimizer only the hours inside the horizon.
     """
-    return None
+
+    outdoor: np.ndarray  # steps, C
+    sun: np.ndarray  # steps, direct, W/m2
+    other: np.ndarray  # homes x steps, kWh: every load but the heat pump and the battery
+    solar: np.ndarray  # homes x steps, kWh, positive
+    setpoint: np.ndarray  # homes x steps, C
+    target: np.ndarray  # steps, kWh
+    warm_up_heat: np.ndarray  # homes x steps 0 to 14, the heat delivered whatever is asked, kWh of heat
+    warm_up_electricity: np.ndarray  # homes x steps 0 to 14, kWh
+    warm_up_indoor: np.ndarray  # homes x steps 0 to 13, C. From step 14 on the network says
+    inputs: np.ndarray | None = None  # homes x steps x the network's inputs, scaled. Heat and indoor are left empty
+    models: tuple | None = None  # one HomeModels a home. None in the diagnostic run
+
+
+def periodic_encoder():
+    """The simulator's own sine and cosine scaling of hour, day type and month."""
+    from citylearn.preprocessing import PeriodicNormalization
+
+    return PeriodicNormalization
+
+
+def network_inputs(building, series: Mapping[str, np.ndarray]) -> np.ndarray:
+    """Steps x the network's inputs, scaled as the simulator scales them. Heat and indoor temperature come out empty:
+    they depend on the actions."""
+    network, steps = building.dynamics, len(series["hour"])
+    values = {HEAT_INPUT: np.full(steps, np.nan), INDOOR_INPUT: np.full(steps, np.nan)}
+    cyclic = building.get_periodic_observation_metadata()
+    for name, of_hour in series.items():
+        if name in cyclic:
+            encoder = periodic_encoder()(max(cyclic[name]))
+            values[f"{name}_sin"], values[f"{name}_cos"] = np.array([encoder * int(v) for v in of_hour], float).T
+        else:
+            values[name] = of_hour.astype(float)
+    return np.column_stack([(values[n] - low) / (high - low) for n, low, high in zip(
+        network.input_observation_names, network.input_normalization_minimum, network.input_normalization_maximum)])
+
+
+def lane_5_information(env, controller) -> Lane5Information | None:
+    """The real future and copies of the home models for lane 5, and None for every lane from 1 to 4.
+
+    The one declared diagnostic run gets the future without the models. Built after the reset, from the simulator's
+    own arrays. Nothing in it is the simulator's: every array and object is a copy. It refuses a run that goes past
+    January, and any series that is not exactly as long as the run.
+    """
+    if controller.lane not in (5, DIAGNOSTIC):
+        return None
+    buildings = env.buildings
+    target = np.array(buildings[0].district_load_target.district_load_target, float)
+    steps = len(target)
+    runner.check_step(steps - 1)
+
+    def series(name, values):
+        values = np.array(values)  # a copy
+        if values.shape != (steps,):
+            raise runner.Refused(f"{name} has {values.size} hours and the run has {steps}")
+        return values
+
+    weather, rows = {}, []
+    for b in buildings:
+        data = b.energy_simulation
+        of_home = {n: series(n, getattr(b.weather, n)) for n in (
+            "outdoor_dry_bulb_temperature", "direct_solar_irradiance", "diffuse_solar_irradiance")}
+        if any((of_home[n] != v).any() for n, v in weather.items()):
+            raise RuntimeError(f"{b.name}: its weather is not the first home's")
+        weather = of_home
+        outdoor = weather["outdoor_dry_bulb_temperature"]
+        own = {n: series(n, getattr(data, n)) for n in (
+            "month", "day_type", "hour", "cooling_demand", "occupant_count", "hvac_mode", HEAT_INPUT, INDOOR_INPUT,
+            "indoor_dry_bulb_temperature_heating_set_point", "non_shiftable_load", "dhw_demand")}
+        if not np.isin(own["hvac_mode"], (2, 3)).all():
+            raise RuntimeError(f"{b.name}: there are hours in which its heating is switched off")
+        heat = own[HEAT_INPUT][:WARM_UP_STEPS + 1]
+        rows.append({
+            "other": (own["non_shiftable_load"].astype(float) + b.dhw_device.get_input_power(own["dhw_demand"])
+                      + b.cooling_device.get_input_power(own["cooling_demand"], outdoor, heating=False)),
+            "solar": -series("solar", b.pv.get_generation(data.solar_generation)[:steps] * -1).astype(float) + 0.0,
+            "setpoint": own["indoor_dry_bulb_temperature_heating_set_point"].astype(float),
+            "warm_up_heat": heat,
+            "warm_up_electricity": b.heating_device.get_input_power(heat, outdoor[:len(heat)], heating=True),
+            "warm_up_indoor": own[INDOOR_INPUT][:WARM_UP_STEPS],
+            "inputs": network_inputs(b, {**weather, **{n: own[n] for n in (
+                "month", "day_type", "hour", "cooling_demand", "occupant_count")}}),
+        })
+    table = {name: np.stack([r[name] for r in rows]) for name in rows[0]}
+    models = tuple(HomeModels(*copy.deepcopy((b.dynamics, b.heating_device, b.electrical_storage)))
+                   for b in buildings)
+    if controller.lane == DIAGNOSTIC:
+        models = table["inputs"] = None
+    return Lane5Information(outdoor=weather["outdoor_dry_bulb_temperature"], sun=weather["direct_solar_irradiance"],
+                            target=target, models=models, **table)
 
 
 def day_of(step: int) -> int:
