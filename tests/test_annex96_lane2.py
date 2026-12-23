@@ -14,7 +14,8 @@ import lane2  # noqa: E402
 from annex96_fakes import FakeEnv, FakeHome, FakeThermostat  # noqa: E402
 
 SETTINGS = {"gain": 1.0, "discharge_share": 1.0, "raise_margin_c": 1.0, "raise_max": 0.5, "ease_margin_c": 0.5,
-            "ease_max": 0.5}
+            "jump_c": 5.0}
+BATTERIES_ONLY = {"raise_max": 0.0, "ease_margin_c": 4.0}
 SIZE = {"battery_kwh": 10.0, "battery_kw": 5.0, "battery_depth_of_discharge": 0.9, "battery_charge_at_start": 0.0,
         "heat_pump_kw": 8.0, "solar_kw": 5.0}
 
@@ -83,8 +84,62 @@ def test_heating_is_eased_only_inside_the_band_by_the_margin():
 def test_never_less_heating_than_asked_below_20_c(target, indoor):
     homes = {"a": observed(indoor=indoor), "b": observed(indoor=22.0)}
     asked = {"a": 0.4, "b": 0.4}
-    out = decide(homes, target, asked, ease_margin_c=-20.0, ease_max=1.0)  # even with a margin that would allow it
+    out = decide(homes, target, asked, ease_margin_c=-20.0)  # even with a margin that would allow it
     assert out.heating["a"] >= asked["a"]
+
+
+def hours(controller, *temperatures, target=60.0, asked=0.1):
+    """The heating of each home after each of several hours in a row, batteries full, far below the target."""
+    out = []
+    for step, indoor in enumerate(temperatures, start=20):
+        shown = {h: observed(indoor=t, soc=1.0) for h, t in indoor.items()}
+        out.append(controller.act(hs.Shown(step, shown, {1: target, 2: target}, dict.fromkeys(shown, asked))).heating)
+    return out
+
+
+def started(homes=("a", "b"), **settings):
+    controller = lane2.Lane2(**{**SETTINGS, **settings})
+    controller.start(hs.RunInfo(tuple(homes), 48, {h: SIZE for h in homes}))
+    return controller
+
+
+def test_a_home_that_jumped_gets_no_added_heat_afterwards_and_the_others_still_do():
+    # a rises 5.5 C in the second hour, more than 5. b rises exactly 5, which is not more. a stays out for good.
+    out = hours(started(), {"a": 15.0, "b": 15.0}, {"a": 20.5, "b": 20.0}, {"a": 18.0, "b": 20.0},
+                *[{"a": 16.0, "b": 20.0}] * 5)
+    assert out[0] == {"a": pytest.approx(0.6), "b": pytest.approx(0.6)}
+    assert all(h == {"a": 0.1, "b": pytest.approx(0.6)} for h in out[1:])
+    # A fall, or a slow rise of the same size, is not a jump.
+    out = hours(started(), {"a": 21.0, "b": 12.0}, {"a": 12.0, "b": 16.0}, {"a": 13.0, "b": 20.0})
+    assert out[-1] == {"a": pytest.approx(0.6), "b": pytest.approx(0.6)}
+
+
+def test_a_home_that_jumped_is_still_eased_and_its_battery_still_works():
+    controller = started(("a",))
+    hours(controller, {"a": 14.0}, {"a": 21.0})
+    assert controller.jumped == {"a"}
+    out = controller.act(hs.Shown(22, {"a": observed(soc=0.1)}, {1: 0.5}, {"a": 0.5}))
+    assert out.heating == {"a": pytest.approx(0.25)}
+    out = controller.act(hs.Shown(22, {"a": observed(soc=0.5)}, {1: 4.0}, {"a": 0.0}))
+    assert out.battery["a"] > 0
+
+
+def test_every_run_starts_with_no_jumps():
+    controller = started()
+    hours(controller, {"a": 10.0, "b": 10.0}, {"a": 20.0, "b": 10.0})
+    assert controller.jumped == {"a"}
+    controller.start(hs.RunInfo(("a", "b"), 48, {h: SIZE for h in "ab"}))
+    assert controller.jumped == set() and started().jumped == set()
+    # The first hour of the new run is not compared with the last of the old one.
+    assert hours(controller, {"a": 20.0, "b": 20.0})[0] == {"a": pytest.approx(0.6), "b": pytest.approx(0.6)}
+
+
+@pytest.mark.parametrize("target", [0.5, 12.0, 60.0])
+def test_batteries_only_gives_exactly_the_heating_the_thermostat_asks_for(target):
+    homes = {str(t): observed(indoor=t, soc=0.5, load=3.0) for t in (12.0, 19.9, 20.1, 23.9, 24.0, 24.1, 30.0)}
+    asked = {h: 0.1 + n / 7 for n, h in enumerate(homes)}
+    out = decide(homes, target, asked, **BATTERIES_ONLY)
+    assert out.heating == asked and any(out.battery.values())
 
 
 def test_a_surplus_counts_as_zero_until_it_is_used_up():
@@ -131,6 +186,13 @@ def test_no_optimizer_is_imported():
     modules = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     modules |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     assert modules == {"__future__", "math", "typing", "harness", "scorer"}
+
+
+def test_no_home_is_named():
+    listed = [line for line in (ROOT / "annex96" / "PREREG.md").read_text().splitlines() if line.startswith("| ")]
+    names = {cells[1].strip() for cells in (line.split("|") for line in listed) if cells[1].strip().isdigit()}
+    names = {n for n in names if len(n) > 3}
+    assert len(names) == 25 and not any(n in (ROOT / "annex96" / "lane2.py").read_text() for n in names)
 
 
 def test_a_whole_run_is_repeatable_and_keeps_the_rules(tmp_path, monkeypatch):

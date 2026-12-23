@@ -10,7 +10,8 @@ Each hour, for the hour the action lands in:
                     On the first day, the latest hour's
      The estimate for the neighborhood is their sum, each home floored at zero. The gap is the target less that.
   3. Below the target: batteries charge, shared by the room each has left. If a gap remains, heating is added in homes
-     below the top of the comfort band by a margin.
+     below the top of the comfort band by a margin. A home whose indoor temperature has risen by more than a set
+     number of degrees in one hour gets no added heat for the rest of the run.
   4. Above the target: batteries discharge, shared by the energy each holds, and never past the home's net load in the
      latest hour or in the estimate. If a gap remains, heating is eased in homes inside the comfort band and above
      its bottom by a margin.
@@ -19,6 +20,10 @@ Each hour, for the hour the action lands in:
 A home in surplus counts as zero until its surplus is used up, so sharing goes in rounds: each round hands out the gap
 that is left, and homes that are at their limit drop out. The windows of 7 and 10 days are fixed and were not tuned.
 
+The rule about jumps was added after a first round of 40 January runs, in which every setting left some homes above
+24 C for too many hours. It took the place of a sixth number, the largest share of the thermostat's request that easing
+takes away, now fixed at a half. It looks only at the temperatures the home has shown in this run, and names no home.
+
 The six tunable numbers, all in SETTINGS:
 
   gain             share of the gap that is acted on
@@ -26,7 +31,7 @@ The six tunable numbers, all in SETTINGS:
   raise_margin_c   heating is added only below 24 C less this
   raise_max        most heating added, as a share of the heat pump's rated power
   ease_margin_c    heating is eased only above 20 C plus this
-  ease_max         largest share of the thermostat's request that is taken away
+  jump_c           a rise in one hour above this ends added heating in that home. C
 """
 
 from __future__ import annotations
@@ -37,7 +42,8 @@ from typing import Mapping, Sequence
 from harness import WARM_UP_STEPS, Decision, battery_limit, day_of, net_load
 from scorer import COMFORT_HIGH_C, COMFORT_LOW_C, HOURS
 
-SETTINGS = ("gain", "discharge_share", "raise_margin_c", "raise_max", "ease_margin_c", "ease_max")
+SETTINGS = ("gain", "discharge_share", "raise_margin_c", "raise_max", "ease_margin_c", "jump_c")
+EASE_MAX = 0.5
 OTHER_LOAD_DAYS = 7
 SOLAR_DAYS = 10
 FORECAST_LEAD = 6
@@ -101,11 +107,15 @@ class Lane2:
     def start(self, info) -> None:
         self.homes, self.equipment = info.homes, info.equipment
         self.past = {h: [] for h in info.homes}
+        self.jumped = set()
 
     def act(self, shown) -> Decision:
         s, homes, size = self.settings, self.homes, self.equipment
         now, asked = shown.observations, shown.thermostat
+        indoor = {h: now[h]["indoor_dry_bulb_temperature"] for h in homes}
         for h in homes:
+            if self.past[h] and indoor[h] - self.past[h][-1]["indoor_dry_bulb_temperature"] > s["jump_c"]:
+                self.jumped.add(h)
             self.past[h].append(now[h])
         controllable = shown.step + 1 > WARM_UP_STEPS  # before that the heating is not ours to change
         kw = {h: size[h]["heat_pump_kw"] for h in homes}
@@ -129,18 +139,18 @@ class Lane2:
 
         change = {h: 0.0 for h in homes}
         if controllable and left > 0:
-            indoor = {h: now[h]["indoor_dry_bulb_temperature"] for h in homes}
             if gap > 0:
                 spare = {h: min(s["raise_max"], floored(1 - asked[h])) * kw[h]
-                         if indoor[h] < COMFORT_HIGH_C - s["raise_margin_c"] else 0.0 for h in homes}
+                         if indoor[h] < COMFORT_HIGH_C - s["raise_margin_c"] and h not in self.jumped else 0.0
+                         for h in homes}
             else:
-                spare = {h: s["ease_max"] * asked[h] * kw[h]
+                spare = {h: EASE_MAX * asked[h] * kw[h]
                          if COMFORT_LOW_C + s["ease_margin_c"] < indoor[h] <= COMFORT_HIGH_C else 0.0 for h in homes}
             change, _ = share(left, net, spare, spare, sign)
         heating = {}
         for h in homes:
             heating[h] = asked[h] + sign * change[h] / kw[h] if change[h] > 0 else asked[h]
-            if now[h]["indoor_dry_bulb_temperature"] < COMFORT_LOW_C:
+            if indoor[h] < COMFORT_LOW_C:
                 heating[h] = max(heating[h], asked[h])
         return Decision({h: sign * battery[h] / size[h]["battery_kwh"] if battery[h] > 0 else 0.0 for h in homes},
                         heating)

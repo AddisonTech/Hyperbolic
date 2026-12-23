@@ -23,7 +23,7 @@ sys.path[:0] = [str(HERE), str(HERE / "tools")]
 import harness  # noqa: E402
 import scorer  # noqa: E402
 from january_checks import rounded  # noqa: E402
-from lane2 import SETTINGS, Lane2  # noqa: E402
+from lane2 import Lane2  # noqa: E402
 
 TUNING = HERE / "lane2_tuning.json"
 LANE_1 = HERE / "lane1_january.json"
@@ -44,7 +44,7 @@ def settings_to_try() -> list[dict]:
     alone = [middle[:i] + (level,) + middle[i + 1:] for i in range(6) for level in (0, 2)]
     even = [(a, b, c, (a + b + c) % 3, (a + 2 * b) % 3, (b + 2 * c) % 3)
             for a in range(3) for b in range(3) for c in range(3)]
-    return [{name: VALUES[name][level] for name, level in zip(SETTINGS, levels)} for levels in [middle, *alone, *even]]
+    return [{name: VALUES[name][level] for name, level in zip(VALUES, levels)} for levels in [middle, *alone, *even]]
 
 
 def kept(runs: list[dict]) -> dict | None:

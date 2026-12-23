@@ -14,8 +14,8 @@ import tune_lane2 as tl  # noqa: E402
 def test_the_list_has_40_different_settings_and_covers_every_pair_evenly():
     todo = tl.settings_to_try()
     assert len(todo) == len({tuple(s.values()) for s in todo}) == 40 == tl.MOST_RUNS
-    assert all(tuple(s) == tl.SETTINGS for s in todo)
-    for a, b in combinations(tl.SETTINGS, 2):
+    assert all(tuple(s) == tuple(tl.VALUES) for s in todo)
+    for a, b in combinations(tl.VALUES, 2):
         pairs = [(s[a], s[b]) for s in todo[13:]]
         assert {pairs.count((x, y)) for x in tl.VALUES[a] for y in tl.VALUES[b]} == {3}
 
