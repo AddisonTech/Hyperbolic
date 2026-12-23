@@ -5,9 +5,10 @@
     python annex96/tools/prove_lane5.py diagnostic
 
 replay   Lane 5's copies start at the first hour and are fed the actions recorded in the official logs of lanes 1 and
-         2. They are carried forward on their own state alone. Every home's indoor temperature and charge has to come
-         out within 0.000001 in all 744 hours. The simulator is started for its models and is never stepped. The
-         network weights are also compared with the model files, whose hashes runner.py has checked.
+         2 of Gate 5, first part, whose hashes are written down in this file. They are carried forward on their own
+         state alone. Every home's indoor temperature and charge has to come out within 0.000001 in all 744 hours.
+         The simulator is started for its models and is never stepped. The network weights are also compared with the
+         model files, whose hashes runner.py has checked.
 stretch  The first hours of a real lane 5 run, twice at the same time, logged outside the official folder. Each hour
          it compares the copies with the simulator, takes fingerprints of the live simulator, the lasting copies and
          the random states before and after the optimizer tries its plans, and times the decision. The plan each
@@ -50,7 +51,10 @@ from fingerprint import fingerprint, random_states, shared  # noqa: E402
 from lane3 import FROZEN  # noqa: E402
 from tune_lane3 import peak_memory_mb  # noqa: E402
 
-RESULTS = HERE / "january_results.json"
+# The logs the replay is fed, as january_results.json recorded them in commit 258f770 (Gate 5, first part). They are
+# written out because that file has held the runs of the second part since.
+PART_1_LOGS = {1: "9c72695ec7c17b0768670d217625eead29a01a8da01302cd8228d66f216844e9",
+               2: "fea834c013015e08eec8338305f72f9dfd716a951480724f8dc2a58af28fa1c4"}
 STRETCH_HOURS = 40  # the first 14 are easier: the networks have not taken over
 FOLDER = harness.RUNS / "lane5_proof"
 AHEAD = (1, 6, 12, 24)  # hours ahead that are reported one by one. All of them are compared
@@ -125,10 +129,9 @@ def weights_differ(env) -> int:
 
 def replay_lane(lane: int) -> dict:
     path = harness.RUNS / f"lane{lane}_a.jsonl"
-    recorded = json.loads(RESULTS.read_text())["lanes"][str(lane)]
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != recorded["log_sha256"]:
-        raise SystemExit(f"{path.name} is not the log january_results.json was made from")
+    if digest != PART_1_LOGS[lane]:
+        raise SystemExit(f"{path.name} is not the log of Gate 5, first part")
     env = runner.start()
     import torch
 

@@ -1,5 +1,6 @@
 """The replay that lane 5 has to pass, on a recorded run of made up homes. No simulator."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -114,3 +115,19 @@ def test_the_replay_repeats_a_recorded_run_and_notices_a_changed_one(tmp_path):
     row["heating_action_applied"] = 0.0 if row["heating_action_applied"] > 0.5 else 1.0
     changed = prove.replay(log, fakes.neighborhood(), LAWS)
     assert changed["largest_difference"]["indoor_c"] > 1e-6 and not prove.replay_passes(changed, hours=48, homes=2)
+
+
+def test_the_replay_is_held_to_the_first_parts_logs_whatever_the_results_file_says(tmp_path, monkeypatch):
+    proven = json.loads(lane5.PROOF.read_text())["replay"]["lanes"]
+    assert prove.PART_1_LOGS == {int(lane): r["log_sha256"] for lane, r in proven.items()}
+    official = json.loads((ROOT / "annex96" / "january_results.json").read_text())["lanes"]
+    assert not set(prove.PART_1_LOGS.values()) & {r["log_sha256"] for r in official.values()}
+    monkeypatch.setattr(hs, "RUNS", tmp_path)
+    monkeypatch.setattr(prove.runner, "start", fakes.neighborhood)
+    monkeypatch.setattr(prove, "weights_differ", lambda env: 0)
+    made = hs.run(Lane1(), tmp_path / "lane1_a.jsonl", start=fakes.neighborhood)
+    with pytest.raises(SystemExit, match="first part"):
+        prove.replay_lane(1)
+    monkeypatch.setattr(prove, "PART_1_LOGS", {1: made["sha256"]})
+    found = prove.replay_lane(1)
+    assert found["log_sha256"] == made["sha256"] and prove.replay_passes(found, hours=48, homes=2)
