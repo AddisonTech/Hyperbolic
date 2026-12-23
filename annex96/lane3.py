@@ -206,10 +206,10 @@ class Lane3:
     lane = 3
     needs_thermostat = True
 
-    def __init__(self, parameters: Mapping | None = None, **settings: float):
+    def __init__(self, parameters: Mapping | None = None, batteries_only: bool = False, **settings: float):
         self.parameters = parameters if parameters is not None else json.loads(PARAMETERS.read_text())
-        self.planner = Planner(settings, Law(**self.parameters["thermostat"]))
-        self.settings = dict(self.planner.settings)
+        self.planner = Planner(settings, Law(**self.parameters["thermostat"]), batteries_only)
+        self.settings = {**self.planner.settings, "batteries_only": self.planner.batteries_only}
 
     def start(self, info) -> None:
         self.homes, self.steps = info.homes, info.steps

@@ -47,10 +47,10 @@ def observed(indoor=21.0, soc=0.5, load=2.0, heat=0.0, solar=0.0, battery=0.0, o
                for x in ("", "_predicted_1", "_predicted_2", "_predicted_3")}}
 
 
-def planner(view, step=30, homes=None, targets=None, asked=None, sizes=None, settings=SETTINGS):
+def planner(view, step=30, homes=None, targets=None, asked=None, sizes=None, settings=SETTINGS, only=False):
     """A planner that has taken in one hour, ready to plan, and what it was shown."""
     homes = homes or {"a": observed(), "b": observed()}
-    p = mpc.Planner(settings, mpc.Law(**LAW))
+    p = mpc.Planner(settings, mpc.Law(**LAW), only)
     p.start(hs.RunInfo(tuple(homes), 72, {h: {**SIZE, **(sizes or {})} for h in homes}))
     shown = hs.Shown(step, homes, targets or {1: 5.0, 2: 5.0}, asked or {h: 0.0 for h in homes})
     p.observe(shown, view)
@@ -255,8 +255,8 @@ def test_a_day_past_the_horizon_counts_only_its_own_hours():
     assert slopes[-1] == pytest.approx(0.5 / np.sqrt(0.04 + 0.05 ** 2))
     p.price, p.low, p.high = np.zeros(24), np.full((2, 24), 0.0), np.full((2, 24), 99.0)
     p.reference_heat = np.zeros((2, 24))
-    path = mpc.Path(**{k: np.zeros((1, 2, 24)) for k in ("heat", "battery", "charge", "indoor", "request", "net")},
-                    load=load)
+    names = ("wanted", "heat", "battery", "charge", "indoor", "request", "net")
+    path = mpc.Path(**{k: np.zeros((1, 2, 24)) for k in names}, load=load)
     first, second = days[0][3][0], days[1][3][0]
     assert p.value(v, path)[0] == pytest.approx(np.sqrt(first + 0.0025) + 0.5 * 7 / 24 * np.sqrt(second + 0.0025))
 
@@ -327,6 +327,193 @@ def test_a_home_held_to_the_thermostat_gets_exactly_its_request(why):
         assert p.surprised.tolist() == [True, False]
 
 
+# Which part of a program's answer is accepted
+
+def four_homes(**changes):
+    """Four homes at 21 C, 4 kWh short of the target in every hour, with batteries that hold nothing back."""
+    names = "abcd"
+    v = view(homes=4, target=16.0, **{"battery": battery_for(4), **changes})
+    p, shown = planner(v, homes={h: observed() for h in names}, targets={1: 16.0, 2: 16.0})
+    p.plan(shown, v)  # sets up the hour: limits, prices and the thermostat path
+    p.counts = dict.fromkeys(mpc.COUNTS, 0)
+    start = p.roll(v, np.zeros((1, 4, 24)), np.zeros((1, 4, 24)))
+    return p, v, start, p.value(v, start)[0]
+
+
+def overheating_a():
+    """A program's answer that is good for b, c and d, takes a far past 24 C, and charges the batteries a little."""
+    heat = np.full((4, 24), 0.35)
+    heat[0] = 4.0
+    return heat, np.full((4, 24), 0.2)
+
+
+def test_one_home_past_its_limits_no_longer_blocks_the_others_or_the_batteries():
+    p, v, start, worth = four_homes()
+    heat, battery = overheating_a()
+    steps = np.array(mpc.STEPS)[:, None, None]
+    assert (p.value(v, p.roll(v, start.heat + steps * heat, steps * battery)) > worth).all()  # the first rule: nothing
+    plan, better = p.accept(v, start, worth, heat, battery)
+    assert better < worth and better == pytest.approx(p.value(v, plan)[0], rel=1e-12)
+    assert (plan.heat[0, 0] == start.heat[0, 0]).all()  # a is left alone
+    assert all(plan.heat[0, h].sum() > start.heat[0, h].sum() for h in (1, 2, 3))
+    assert plan.battery[0].sum() > 0
+    assert p.counts["battery_steps_accepted"] == 1 and p.counts["heating_steps_accepted"] == 3
+    assert p.counts["rejected_for_comfort"] == 2  # a's heating, and the joint step
+    assert p.counts["joint_steps_accepted"] == p.counts["passes_accepting_nothing"] == 0
+
+
+def test_a_battery_change_is_accepted_when_no_heating_is():
+    p, v, start, worth = four_homes()
+    plan, better = p.accept(v, start, worth, np.full((4, 24), 4.0), np.full((4, 24), 0.2))
+    assert better < worth and (plan.heat == start.heat).all() and (plan.battery > 0).any()
+    assert p.counts["battery_steps_accepted"] == 1 and p.counts["heating_steps_accepted"] == 0
+
+
+def test_every_accepted_plan_can_happen_and_lowers_the_rebuilt_objective(monkeypatch):
+    p, v, start, worth = four_homes()
+    seen, plain = [], mpc.Planner.better
+
+    def watched(self, view_, plan, before, tries, kind, *rest):
+        out, after = plain(self, view_, plan, before, tries, kind, *rest)
+        seen.append((plan, before, out, after))
+        return out, after
+
+    monkeypatch.setattr(mpc.Planner, "better", watched)
+    rng = np.random.default_rng(3)
+    for _ in range(5):  # rough answers, far outside every limit
+        p.accept(v, start, worth, rng.uniform(-3, 8, (4, 24)), rng.uniform(-9, 9, (4, 24)))
+    changed = [s for s in seen if s[2] is not s[0]]
+    assert len(changed) > 5
+    for plan, before, out, after in seen:
+        assert after < before - mpc.MIN_GAIN if out is not plan else after == before
+        again = p.roll(v, out.heat, out.wanted)  # rebuilt from nothing but its heating and battery requests
+        assert all(np.array_equal(getattr(again, k), getattr(out, k)) for k in vars(out))
+        assert p.value(v, again)[0] == pytest.approx(after, rel=1e-12)  # sums of one plan or three: the last bit
+        need = np.maximum(v.other + out.heat - v.solar, 0)
+        assert (np.maximum(-out.battery, 0) <= need + 1e-12).all() and (np.abs(out.battery) <= 2.5 + 1e-12).all()
+        assert (out.heat >= 0).all() and (out.heat <= 4.0).all() and (out.charge <= 1 + 1e-12).all()
+        cold = np.concatenate([np.full((1, 4, 1), 21.0), out.indoor[:, :, :-1]], 2) < 20
+        assert (out.heat[cold] >= (out.request * 4.0)[cold] - 1e-12).all()
+
+
+def test_the_current_plan_stays_unless_something_beats_it():
+    p, v, start, worth = four_homes()
+    plan, same = p.accept(v, start, worth, start.heat[0], start.battery[0])  # the answer is the plan itself
+    assert plan is start and same == worth
+    assert p.counts["passes_accepting_nothing"] == 1 and p.counts["rejected_no_change"] == 6
+
+
+def test_the_joint_step_is_still_tried_and_wins_when_only_both_together_help(monkeypatch):
+    p, v, start, worth = four_homes()
+    heat, battery = np.full((4, 24), 0.3), np.full((4, 24), 0.2)
+    plain = mpc.Planner.better
+
+    def refuse_apart(self, view_, plan, before, tries, kind, *rest):
+        if kind != "joint_steps_accepted":
+            return plan, before
+        return plain(self, view_, plan, before, tries, kind, *rest)
+
+    _, separate = p.accept(v, start, worth, heat, battery)
+    assert p.counts["joint_steps_beaten"] + p.counts["joint_steps_accepted"] == 1
+    monkeypatch.setattr(mpc.Planner, "better", refuse_apart)
+    p.counts = dict.fromkeys(mpc.COUNTS, 0)
+    _, joint = p.accept(v, start, worth, heat, battery)
+    assert p.counts["joint_steps_accepted"] == 1 and separate <= joint < worth
+
+
+def test_homes_are_visited_by_gain_and_equal_ones_as_listed():
+    assert mpc.visiting_order(np.array([-0.1, -0.5, 0.0, -0.5, -0.2])).tolist() == [1, 3, 4, 0, 2]
+    text = (ROOT / "annex96" / "mpc.py").read_text()
+    names = {line.split("|")[1].strip() for line in (ROOT / "annex96" / "PREREG.md").read_text().splitlines()
+             if line.startswith("| ")}
+    names = {n for n in names if n.isdigit() and len(n) > 3}
+    assert len(names) == 25 and not any(n in text + (ROOT / "annex96" / "lane3.py").read_text() for n in names)
+
+
+def test_reversing_the_order_of_homes_does_not_change_a_clear_case(monkeypatch):
+    results, forward = [], mpc.visiting_order
+    for order in (forward, lambda gains: forward(gains)[::-1]):
+        monkeypatch.setattr(mpc, "visiting_order", order)
+        p, v, start, worth = four_homes()
+        plan, better = p.accept(v, start, worth, *overheating_a())
+        results.append(((plan.heat[0].sum(1) > start.heat[0].sum(1)).tolist(), better))
+    assert results[0][0] == results[1][0] == [False, True, True, True]
+    assert results[0][1] == pytest.approx(results[1][1], rel=0.05)
+
+
+def played(order, monkeypatch, sees_the_future, hours=14):
+    """A made up neighborhood run hour by hour with the shared optimizer. One lane is told the real other load, the
+    other only its mean. Returns the root mean square gap in percent."""
+    monkeypatch.setattr(mpc, "visiting_order", order)
+    names, steps = "abc", 24 + hours + 1
+    other = 2.0 + 1.8 * np.sin(np.arange(steps) * 2.0 + np.arange(3)[:, None] * 0.3)
+    store, target = battery_for(3), 9.0
+    p = mpc.Planner(SETTINGS, mpc.Law(**LAW))
+    p.start(hs.RunInfo(tuple(names), steps, {h: SIZE for h in names}))
+    indoor, charge, heat, moved, gaps = np.full(3, 21.0), np.full(3, 0.5), np.zeros(3), np.zeros(3), []
+    for t in range(24, steps - 1):
+        k = min(12, steps - 1 - t)
+        real = other[:, t + 1:t + 1 + k]
+        v = view(homes=3, hours=k, target=target, battery=store, temperature=Room(indoor))
+        v = replace(v, other=real if sees_the_future else np.full((3, k), 2.0))
+        shown = hs.Shown(t, {h: observed(indoor[i], charge[i], other[i, t], heat[i], battery=moved[i])
+                             for i, h in enumerate(names)}, {1: target, 2: target}, dict.fromkeys(names, 0.0))
+        out = p.decide(shown, v)
+        assert out.events["solve_status"] == "ok"
+        heat = np.array([out.heating[h] for h in names]) * 4.0
+        charge, _, moved = store.step(charge, np.array([out.battery[h] for h in names]) * 10.0)
+        _, indoor = Room(indoor).step(indoor, 0, heat * 3.0)
+        gaps.append((np.maximum(other[:, t + 1] + heat + moved, 0).sum() - target) / target)
+    return 100 * float(np.sqrt(np.mean(np.square(gaps))))
+
+
+def test_reversing_the_order_does_not_change_which_lane_wins_a_clear_case(monkeypatch):
+    forward = mpc.visiting_order
+
+    def reverse(gains):
+        return forward(gains)[::-1]
+
+    knows, guesses = ([played(order, monkeypatch, sees) for order in (forward, reverse)] for sees in (True, False))
+    assert max(knows) < 0.5 * min(guesses)
+    print(f"root mean square gap, forward and reversed: knows {knows}, guesses {guesses}")
+
+
+# Batteries only, as a switch
+
+@pytest.mark.parametrize("error", [0.0, 0.5])
+def test_the_switch_holds_every_home_whatever_the_error_sizes_are(error):
+    asked = {"a": 0.12345678901234567, "b": 0.2345678901234567}
+    sizes = np.full((2, 24), error)
+    v = view(target=30.0, error_high=sizes, error_low=sizes)
+    p, shown = planner(v, targets={1: 30.0, 2: 30.0}, asked=asked, only=True)
+    out = p.decide(shown, v)
+    assert out.heating == asked and any(b > 0 for b in out.battery.values())
+    assert out.events["homes_held_to_thermostat"] == 2 and out.events["homes_held_by_margins"] == 0
+    # Margins of 100 do the same only where there is an error to multiply.
+    p, shown = planner(v, targets={1: 30.0, 2: 30.0}, asked=asked, settings=BATTERIES_ONLY)
+    by_margins = p.decide(shown, v)
+    assert (by_margins.heating == asked) == (error > 0)
+    if error:
+        assert by_margins.battery == out.battery
+
+
+def test_homes_held_by_margins_and_by_surprise_are_counted_apart():
+    v = view(error_high=np.array([[4.0] * 24, [0.5] * 24]), miss=np.array([9.0, 9.0]))
+    p, shown = planner(v)
+    events = p.decide(shown, v).events
+    assert (events["homes_held_by_margins"], events["homes_held_by_surprise"]) == (1, 1)
+    assert events["homes_held_to_thermostat"] == 2
+
+
+def test_acceptance_is_logged_apart_from_the_solver():
+    v = view(target=9.0)
+    p, shown = planner(v, targets={1: 9.0, 2: 9.0})
+    events = p.decide(shown, v).events
+    assert events["solve_status"] == "ok" and set(events) <= set(hs.EVENT_COLUMNS)
+    tried = sum(events[k] for k in mpc.COUNTS if k != "passes_accepting_nothing")
+    assert tried == mpc.PASSES * (1 + 2 + 1)  # batteries, two homes, both together
+
+
 # When a solve fails
 
 @pytest.mark.parametrize("answer, status", [
@@ -379,7 +566,7 @@ def test_the_answer_depends_on_the_information_and_not_on_who_gives_it():
 
 def test_lane_3_has_no_optimizer_of_its_own():
     controller = lane3.Lane3(parameters(), **SETTINGS)
-    assert type(controller.planner) is mpc.Planner and controller.settings == SETTINGS
+    assert type(controller.planner) is mpc.Planner and controller.settings == {**SETTINGS, "batteries_only": False}
     with pytest.raises(ValueError):
         lane3.Lane3(parameters(), **{**SETTINGS, "extra": 1.0})
     with pytest.raises(ValueError):

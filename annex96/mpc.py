@@ -45,6 +45,11 @@ SCALE = 1000.0  # only to keep the program's costs well above the solver's toler
 SMALL = 1e-9
 OUTSIDE = 1e-6  # C. Less than this past a limit is rounding
 
+MIN_GAIN = 1e-12  # a candidate has to lower J by more than this. On a tie the plan stays
+COUNTS = ("battery_steps_accepted", "heating_steps_accepted", "joint_steps_accepted", "passes_accepting_nothing",
+          "rejected_for_comfort", "rejected_for_tracking", "rejected_for_prices", "rejected_no_change",
+          "joint_steps_beaten")
+
 OK, SOLVER, ERROR, NOT_FINITE = "ok", "fallback: solver", "fallback: error", "fallback: not finite"
 
 
@@ -55,6 +60,12 @@ class SolveFailed(Exception):
 def heating_floor(heating, asked, indoor_c):
     """A home below 20 C never gets less heating than its thermostat asks for. Works on numbers and on arrays."""
     return np.where(np.less(indoor_c, COMFORT_LOW_C), np.maximum(heating, asked), heating)
+
+
+def visiting_order(changes: np.ndarray) -> np.ndarray:
+    """The order in which homes' heating is tried, from how much each one's best step changes J when tried alone. The
+    largest gain first. Equal ones stay in the order in which the harness lists the homes."""
+    return np.argsort(changes, kind="stable")
 
 
 @dataclass(frozen=True)
@@ -101,6 +112,7 @@ class View:
 class Path:
     """What a plan turns into. Plans x homes x hours."""
 
+    wanted: np.ndarray  # the battery energy the plan asked for. With heat, all it takes to rebuild the same path
     heat: np.ndarray
     battery: np.ndarray  # what moves, signed. Charging is positive
     charge: np.ndarray  # fraction, at the end of the hour
@@ -114,10 +126,12 @@ class Path:
 
 
 class Planner:
-    def __init__(self, settings: Mapping[str, float], law: Law):
+    def __init__(self, settings: Mapping[str, float], law: Law, batteries_only: bool = False):
+        """batteries_only: every home is held to its thermostat, whatever the margins and the error sizes are."""
         if set(settings) != set(SETTINGS):
             raise ValueError(f"the optimizer needs exactly these settings: {', '.join(SETTINGS)}")
         self.settings, self.law = {k: float(settings[k]) for k in SETTINGS}, law
+        self.batteries_only = bool(batteries_only)
 
     def start(self, info) -> None:
         self.homes, self.steps, self.equipment = info.homes, info.steps, info.equipment
@@ -175,7 +189,8 @@ class Planner:
         margin_high = np.maximum(s["margin_high"] * view.error_high, BUFFER_C)
         margin_low = np.maximum(s["margin_low"] * view.error_low, BUFFER_C)
         room = COMFORT_HIGH_C - COMFORT_LOW_C - margin_high[:, ROOM_HOURS - 1] - margin_low[:, ROOM_HOURS - 1]
-        self.held = (room <= 0) | self.surprised | ~view.usable
+        self.by_margins = room <= 0
+        self.held = self.by_margins | self.surprised | ~view.usable | self.batteries_only
 
         idle = np.zeros((1, len(self.homes), hours))
         reference = self.roll(view, idle, idle, follow=True)  # the thermostat path, batteries idle
@@ -193,19 +208,11 @@ class Planner:
             worth = self.value(view, moved_on)[0]
             if worth < best:
                 current, best = moved_on, worth
-        self.iterations = 0
+        self.iterations, self.counts = 0, dict.fromkeys(COUNTS, 0)
         battery_lines = self.battery_lines(view)
         for _ in range(PASSES):
             heat, battery = self.improve(view, current, battery_lines)
-            steps = np.array(STEPS)[:, None, None]
-            tries = self.roll(view, current.heat + steps * (heat - current.heat),
-                              current.battery + steps * (battery - current.battery))
-            worth = self.value(view, tries)
-            if not np.isfinite(worth).all():
-                raise SolveFailed(NOT_FINITE)
-            i = int(np.argmin(worth))
-            if worth[i] < best - 1e-12:
-                current, best = tries.pick(i), worth[i]
+            current, best = self.accept(view, current, best, heat, battery)
         if not all(np.isfinite(v).all() for v in vars(current).values()):
             raise SolveFailed(NOT_FINITE)
         self.previous = current.heat[0], current.battery[0]
@@ -226,11 +233,72 @@ class Planner:
         events = {"solve_status": OK, "plan_past_limits_home_hours": int((past > 0).sum()),
                   "plan_past_limits_degree_hours": float(past.sum()),
                   "plan_added_home_hours_outside_band": int((outside(indoor) & ~outside(self.reference_indoor)).sum()),
-                  "homes_held_to_thermostat": int(self.held.sum()), "simplex_iterations": self.iterations}
+                  "homes_held_to_thermostat": int(self.held.sum()), "simplex_iterations": self.iterations,
+                  **self.counts, "homes_held_by_margins": int(self.by_margins.sum()),
+                  "homes_held_by_surprise": int((self.surprised & ~self.by_margins).sum())}
         return ({h: envelope(float(moved[i]), shown.observations[h], self.equipment[h])
                  for i, h in enumerate(self.homes)},
                 {h: shown.thermostat[h] if thermostat[i] else float(heating[i]) for i, h in enumerate(self.homes)},
                 events)
+
+    # Which part of a program's answer becomes the plan
+
+    def accept(self, view: View, plan: Path, worth: float, heat: np.ndarray,
+               battery: np.ndarray) -> tuple[Path, float]:
+        """Move the plan toward the program's heating and batteries, by the steps that lower J: batteries on their own,
+        then heating one home at a time, then both together from where the pass began."""
+        steps = np.array(STEPS)[:, None, None]
+        first, first_worth, before = plan, worth, sum(self.counts[k] for k in COUNTS[:3])
+
+        tries = self.roll(view, np.repeat(plan.heat, len(STEPS), 0), plan.battery + steps * (battery - plan.battery))
+        plan, worth = self.better(view, plan, worth, tries, "battery_steps_accepted")
+
+        free = np.flatnonzero(~self.held)
+        if free.size:
+            tries = self.roll(view, plan.heat + steps * (heat - plan.heat), np.repeat(plan.wanted, len(STEPS), 0))
+            alone = np.array([self.value(view, self.exchange(plan, tries, h)).min() - worth for h in free])
+            for h in free[visiting_order(alone)]:
+                plan, worth = self.better(view, plan, worth, self.exchange(plan, tries, h), "heating_steps_accepted")
+
+        tries = self.roll(view, first.heat + steps * (heat - first.heat),
+                          first.battery + steps * (battery - first.battery))
+        plan, worth = self.better(view, plan, worth, tries, "joint_steps_accepted", first_worth)
+        self.counts["passes_accepting_nothing"] += sum(self.counts[k] for k in COUNTS[:3]) == before
+        return plan, worth
+
+    @staticmethod
+    def exchange(plan: Path, tries: Path, home: int) -> Path:
+        """The plan with one home taken from each of `tries`. The rebuild treats every home separately and only the
+        load adds them up, so this is what rebuilding the mixed plan gives."""
+        parts = {k: np.repeat(v, tries.load.shape[0], 0) for k, v in vars(plan).items() if k != "load"}
+        for k, v in parts.items():
+            v[:, home] = getattr(tries, k)[:, home]
+        return Path(**parts, load=np.maximum(parts["net"], 0).sum(1))
+
+    def better(self, view: View, plan: Path, worth: float, tries: Path, kind: str,
+               first_worth: float = -np.inf) -> tuple[Path, float]:
+        """The best of `tries` if its J is lower than the plan's, and otherwise the plan. Counts what happened."""
+        worths = self.value(view, tries)
+        if not np.isfinite(worths).all():
+            raise SolveFailed(NOT_FINITE)
+        i = int(np.argmin(worths))  # the first, so the longest step, on a tie
+        if worths[i] < worth - MIN_GAIN:
+            self.counts[kind] += 1
+            return tries.pick(i), worths[i]
+        if worths[i] < first_worth - MIN_GAIN:
+            self.counts["joint_steps_beaten"] += 1
+        else:
+            self.counts[self.reason(view, plan, tries.pick(i))] += 1
+        return plan, worth
+
+    def reason(self, view: View, plan: Path, refused: Path) -> str:
+        """The part of J that got worse by the most."""
+        old, new = self.terms(view, plan), self.terms(view, refused)
+        tracking, moved, used, stored, comfort = (float(b[0] - a[0]) for a, b in zip(old, new))
+        worse = {"rejected_for_comfort": comfort, "rejected_for_tracking": tracking,
+                 "rejected_for_prices": moved + used - stored}
+        most = max(worse, key=worse.__getitem__)
+        return most if worse[most] > MIN_GAIN else "rejected_no_change"
 
     # Turning a plan into what would happen
 
@@ -264,7 +332,7 @@ class Planner:
                                 ("request", request)):
                 out[name][:, :, k] = value
         net = view.other + out["heat"] + out["battery"] - view.solar
-        return Path(**out, net=net, load=np.maximum(net, 0).sum(1))
+        return Path(np.broadcast_to(battery, (plans, homes, hours)), **out, net=net, load=np.maximum(net, 0).sum(1))
 
     # The objective
 
@@ -288,6 +356,11 @@ class Planner:
 
     def value(self, view: View, path: Path) -> np.ndarray:
         """J of each rebuilt plan. Everything in it comes from the path, nothing from a linear program."""
+        tracking, moved, used, stored, comfort = self.terms(view, path)
+        return tracking + moved + used - stored + comfort
+
+    def terms(self, view: View, path: Path) -> tuple[np.ndarray, ...]:
+        """The parts of J: tracking, the price of moved heat and of throughput, stored energy (taken off), comfort."""
         tracking = sum(w * count / HOURS * np.sqrt(mean + EPSILON ** 2)
                        for _, w, count, mean in self.counted_days(view, path.load))
         past = np.maximum(np.maximum(self.low - path.indoor, path.indoor - self.high), 0)
@@ -295,7 +368,7 @@ class Planner:
         moved = np.abs(path.heat - self.reference_heat).sum(1) @ (self.price * self.settings["heat_price"])
         used = np.abs(path.battery).sum(1) @ (self.price * THROUGHPUT_PRICE)
         stored = (path.charge[:, :, -1] @ self.capacity) * self.price[-1] * self.settings["stored_value"]
-        return tracking + moved + used - stored + COMFORT_PRICE * past.sum((1, 2))
+        return tracking, moved, used, stored, COMFORT_PRICE * past.sum((1, 2))
 
     # The linear programs
 
