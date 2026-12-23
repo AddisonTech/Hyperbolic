@@ -140,3 +140,24 @@ def test_a_new_record_keeps_the_one_it_replaces():
     third = prove.with_record(second, "stretch", {"passed": True})
     assert third == {"replay": {"passed": False, "code_commit": "b"}, "stretch": {"passed": True},
                      "earlier": [{"proof": "replay", "passed": True, "code_commit": "a"}]}
+
+
+@pytest.mark.parametrize("fails", [None, "replay"])
+def test_proofs_named_together_share_a_commit_and_stop_at_the_first_that_fails(tmp_path, monkeypatch, fails):
+    file, ran = tmp_path / "proof.json", []
+    file.write_text(json.dumps({"replay": {"passed": True, "code_commit": "before"}}))
+    unwritten = file.read_bytes()
+
+    def one(proof, commit):
+        assert file.read_bytes() == unwritten  # the tree stays clean until the last one is done
+        ran.append((proof, commit))
+        return {"passed": proof != fails}
+
+    monkeypatch.setattr(lane5, "PROOF", file)
+    monkeypatch.setattr(prove, "prove", one)
+    assert prove.main(["replay", "stretch"]) == (1 if fails else 0)
+    names = ["replay"] if fails else ["replay", "stretch"]
+    assert ran == [(name, "0" * 40) for name in names]
+    written = json.loads(file.read_text())
+    assert set(written) == {*names, "earlier"} and written["replay"]["passed"] is (fails is None)
+    assert written["earlier"] == [{"proof": "replay", "passed": True, "code_commit": "before"}]

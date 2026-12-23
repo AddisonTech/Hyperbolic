@@ -4,6 +4,9 @@
     python annex96/tools/prove_lane5.py stretch
     python annex96/tools/prove_lane5.py diagnostic
 
+Several can be named at once. They then run one after the other from the same commit, up to the first that fails, and
+the records are written when the last one is done, since writing them changes the tree.
+
 replay   Lane 5's copies start at the first hour and are fed the actions recorded in the official logs of lanes 1 and
          2 of Gate 5, first part, whose hashes are written down in this file. They are carried forward on their own
          state alone. Every home's indoor temperature and charge has to come out within 0.000001 in all 744 hours.
@@ -397,32 +400,38 @@ def with_record(content: dict, proof: str, record: dict) -> dict:
     return {**content, proof: record, **({"earlier": earlier} if earlier else {})}
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("proof", choices=("replay", "stretch", "diagnostic"))
-    proof = parser.parse_args().proof
-    commit, clean = harness.code_state()
-    if not clean:
-        raise SystemExit("commit the code first")
-    content = json.loads(lane5.PROOF.read_text()) if lane5.PROOF.exists() else {}
+def prove(proof: str, commit: str) -> dict:
     with ProcessPoolExecutor(max_workers=2) as pool:
         if proof == "replay":
             lanes = dict(zip(("1", "2"), pool.map(replay_lane, (1, 2))))
-            found = {"passed": all(replay_passes(v) and v["weights_that_differ"] == 0 for v in lanes.values()),
-                     "lanes": lanes}
-        elif proof == "diagnostic":
+            return {"passed": all(replay_passes(v) and v["weights_that_differ"] == 0 for v in lanes.values()),
+                    "lanes": lanes}
+        if proof == "diagnostic":
             runs = list(pool.map(diagnostic_hours, [f"dry_{commit[:7]}_{x}" for x in "ab"]))
             found = {"decisions": STRETCH_HOURS, "at_the_same_time": 2,
                      "decisions_solved": min(sum(r["solved"]) for r in runs),
                      "identical_logs": len({r["log_sha256"] for r in runs}) == 1}
-            found["passed"] = found["identical_logs"] and found["decisions_solved"] == STRETCH_HOURS
-        else:
-            found = in_the_stretch(list(pool.map(stretch, [f"stretch_{commit[:7]}_{x}" for x in "ab"])))
-    content = with_record(content, proof, {**found, "tolerance": lane5.TOLERANCE, "code_commit": commit,
-                                           "code_sha256": lane5.code_hash()})
+            return {**found, "passed": found["identical_logs"] and found["decisions_solved"] == STRETCH_HOURS}
+        return in_the_stretch(list(pool.map(stretch, [f"stretch_{commit[:7]}_{x}" for x in "ab"])))
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("proofs", nargs="+", choices=("replay", "stretch", "diagnostic"))
+    proofs = parser.parse_args(arguments).proofs
+    commit, clean = harness.code_state()
+    if not clean:
+        raise SystemExit("commit the code first")
+    content, passed = json.loads(lane5.PROOF.read_text()) if lane5.PROOF.exists() else {}, True
+    for proof in proofs:
+        content = with_record(content, proof, {**prove(proof, commit), "tolerance": lane5.TOLERANCE,
+                                               "code_commit": commit, "code_sha256": lane5.code_hash()})
+        print(json.dumps({proof: content[proof]}, indent=1), flush=True)
+        passed = content[proof]["passed"]
+        if not passed:
+            break
     lane5.PROOF.write_bytes((json.dumps(content, indent=2) + "\n").encode())
-    print(json.dumps(content[proof], indent=1))
-    return 0 if found["passed"] else 1
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
