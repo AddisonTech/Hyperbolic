@@ -2,6 +2,7 @@
 
     python annex96/tools/prove_lane5.py replay
     python annex96/tools/prove_lane5.py stretch
+    python annex96/tools/prove_lane5.py diagnostic
 
 replay   Lane 5's copies start at the first hour and are fed the actions recorded in the official logs of lanes 1 and
          2. They are carried forward on their own state alone. Every home's indoor temperature and charge has to come
@@ -10,6 +11,8 @@ replay   Lane 5's copies start at the first hour and are fed the actions recorde
 stretch  The first hours of a real lane 5 run, twice at the same time, logged outside the official folder. Each hour
          it compares the copies with the simulator, takes fingerprints of the live simulator, the lasting copies and
          the random states before and after the optimizer tries its plans, and times the decision.
+diagnostic  The first hours of the declared diagnostic run, twice at the same time, to see that it runs. Not lane 5 and
+         not a result: no score is worked out, and all it says is how many decisions solved and whether the logs agree.
 """
 
 from __future__ import annotations
@@ -31,7 +34,9 @@ sys.path[:0] = [str(HERE), str(HERE / "tools")]
 import harness  # noqa: E402
 import lane5  # noqa: E402
 import runner  # noqa: E402
+from diagnostic import RealFuture  # noqa: E402
 from fingerprint import fingerprint, random_states, shared  # noqa: E402
+from lane3 import FROZEN  # noqa: E402
 from tune_lane3 import peak_memory_mb  # noqa: E402
 
 RESULTS = HERE / "january_results.json"
@@ -182,6 +187,27 @@ def stretch(name: str) -> dict:
             "trials_share_nothing_with_the_lasting_copies": not shared(lane.trials, lane.homes)}
 
 
+def diagnostic_hours(name: str) -> dict:
+    """The first hours of the diagnostic run. harness.run is left before it gets to a score."""
+    controller, solved = RealFuture(**FROZEN), []
+    act = controller.act
+
+    def counted(shown):
+        if shown.step == STRETCH_HOURS:
+            raise Enough
+        out = act(shown)
+        solved.append(out.events["solve_status"] == "ok")
+        return out
+
+    controller.act = counted
+    path = harness.RUNS / "diagnostic_dry" / f"{name}.jsonl"
+    try:
+        harness.run(controller, path)
+    except Enough:
+        pass
+    return {"solved": solved, "log_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
 def in_the_stretch(found: list[dict]) -> dict:
     """Both copies of the stretch, summed up. The times are of the hours in which the networks are in use."""
     hours = [h for f in found for h in f["hours"]]
@@ -209,7 +235,7 @@ def in_the_stretch(found: list[dict]) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("proof", choices=("replay", "stretch"))
+    parser.add_argument("proof", choices=("replay", "stretch", "diagnostic"))
     proof = parser.parse_args().proof
     commit, clean = harness.code_state()
     if not clean:
@@ -220,6 +246,12 @@ def main() -> int:
             lanes = dict(zip(("1", "2"), pool.map(replay_lane, (1, 2))))
             found = {"passed": all(replay_passes(v) and v["weights_that_differ"] == 0 for v in lanes.values()),
                      "lanes": lanes}
+        elif proof == "diagnostic":
+            runs = list(pool.map(diagnostic_hours, [f"dry_{commit[:7]}_{x}" for x in "ab"]))
+            found = {"decisions": STRETCH_HOURS, "at_the_same_time": 2,
+                     "decisions_solved": min(sum(r["solved"]) for r in runs),
+                     "identical_logs": len({r["log_sha256"] for r in runs}) == 1}
+            found["passed"] = found["identical_logs"] and found["decisions_solved"] == STRETCH_HOURS
         else:
             found = in_the_stretch(list(pool.map(stretch, [f"stretch_{commit[:7]}_{x}" for x in "ab"])))
     content[proof] = {**found, "tolerance": lane5.TOLERANCE, "code_commit": commit, "code_sha256": lane5.code_hash()}
