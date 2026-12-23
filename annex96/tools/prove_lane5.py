@@ -10,7 +10,8 @@ replay   Lane 5's copies start at the first hour and are fed the actions recorde
          network weights are also compared with the model files, whose hashes runner.py has checked.
 stretch  The first hours of a real lane 5 run, twice at the same time, logged outside the official folder. Each hour
          it compares the copies with the simulator, takes fingerprints of the live simulator, the lasting copies and
-         the random states before and after the optimizer tries its plans, and times the decision. Afterwards every
+         the random states before and after the optimizer tries its plans, and times the decision. The plan each
+         decision sent is compared with the hour it was sent for, the last decision's included. Afterwards every
          plan that was tried is carried out on a copy of the simulator, brought to the hour of the decision by the
          logged actions: the thermostat path, the candidates and the plans that measure slopes. The temperatures and
          charges the optimizer was told have to be the simulator's exactly, all 24 hours ahead. And where a candidate
@@ -263,7 +264,7 @@ def put_together(found: list[dict]) -> dict:
 
 def stretch(name: str) -> dict:
     """The first hours of a lane 5 run, watched."""
-    held, hours, plans = {}, [], []
+    held, hours, plans, sent_plans = {}, [], [], []
     lane = lane5.Lane5()
 
     def start():
@@ -290,25 +291,30 @@ def stretch(name: str) -> dict:
         tried["now"].plans, tried["now"].off_the_path, tried["now"].on_the_path = [], 0.0, 0
         return out
 
+    def arrived(shown):
+        """The hour the last plan was sent for, against what that plan said of it."""
+        rows = [shown.observations[h] for h in lane.names]
+        real = (np.array([r["indoor_dry_bulb_temperature"] for r in rows]),
+                np.array([r["electrical_storage_soc"] for r in rows]))
+        sent_plans.append([float(np.abs(a - b).max()) for a, b in zip(planned.pop("next"), real)])
+
     def watched_act(shown):
+        if shown.step:
+            arrived(shown)
         if shown.step == STRETCH_HOURS:
             lane.advance(*lane.taken)
             lane.compare(shown)
             raise Enough
-        outside, last = fingerprint(held["env"]), planned.pop("next", None)
+        outside = fingerprint(held["env"])
         began = time.perf_counter()
         out = act(shown)
         whole = time.perf_counter() - began
-        rows = [shown.observations[h] for h in lane.names]
-        real = (np.array([r["indoor_dry_bulb_temperature"] for r in rows]),
-                np.array([r["electrical_storage_soc"] for r in rows]))
         hours.append({
             "step": shown.step, "decision_seconds": planned["seconds"],
             "other_seconds": whole - planned["watching"], "status": out.events["solve_status"],
             "simulator_unchanged": planned["same"][0] and fingerprint(held["env"]) == outside,
             "off_the_thermostat_path": planned["path"][0], "hours_on_the_thermostat_path": planned["path"][1],
-            "lasting_copies_unchanged": planned["same"][1], "random_states_unchanged": planned["same"][2],
-            "plan_off_by": None if last is None else [float(np.abs(a - b).max()) for a, b in zip(last, real)]})
+            "lasting_copies_unchanged": planned["same"][1], "random_states_unchanged": planned["same"][2]})
         return out
 
     lane.planner.decide, lane.planner.send, lane.act = watched_decide, sent, watched_act
@@ -319,7 +325,10 @@ def stretch(name: str) -> dict:
         pass
     if len(hours) != STRETCH_HOURS:
         raise RuntimeError(f"{len(hours)} decisions were made")
+    if len(sent_plans) != STRETCH_HOURS:
+        raise RuntimeError(f"{len(sent_plans)} sent plans were compared")
     return {"path": path, "plans": plans, "hours": hours, "largest_difference": lane.largest_difference,
+            "sent_plans_off_by": sent_plans,
             "peak_memory_mb": peak_memory_mb(), "log_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "copies_share_nothing_with_the_simulator": not shared((lane.homes, lane.trials, lane.future), held["env"]),
             "trials_share_nothing_with_the_lasting_copies": not shared(lane.trials, lane.homes)}
@@ -350,7 +359,7 @@ def in_the_stretch(found: list[dict]) -> dict:
     """Both copies of the stretch, summed up. The times are of the hours in which the networks are in use."""
     hours = [h for f in found for h in f["hours"]]
     later = [h["decision_seconds"] + h["other_seconds"] for h in hours if h["step"] >= harness.WARM_UP_STEPS]
-    plans = [h["plan_off_by"] for h in hours if h["plan_off_by"]]
+    plans = [p for f in found for p in f["sent_plans_off_by"]]
     out = {
         "decisions": STRETCH_HOURS, "at_the_same_time": len(found),
         "identical_logs": len({f["log_sha256"] for f in found}) == 1,
@@ -360,6 +369,7 @@ def in_the_stretch(found: list[dict]) -> dict:
                                                  "random_states_unchanged")},
         **{k: all(f[k] for f in found) for k in ("copies_share_nothing_with_the_simulator",
                                                  "trials_share_nothing_with_the_lasting_copies")},
+        "sent_plans_compared_each": min(len(f["sent_plans_off_by"]) for f in found),
         "sent_plan_first_hour_off_by": {k: max(p[i] for p in plans) for i, k in enumerate(CHECKED)},
         "trial_plans_against_the_simulator": trial_plans(found[0]["path"], found[0]["plans"]),
         "same_heating_as_the_thermostat_path": {

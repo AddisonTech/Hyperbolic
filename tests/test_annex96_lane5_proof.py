@@ -80,6 +80,29 @@ def test_every_quantity_is_counted_and_the_difference_without_rounding_is_kept_a
     assert apart["plans_compared"] == len(with_battery) and apart["largest_difference_in_any_hour"] == lost > 0.0
 
 
+@pytest.mark.parametrize("off", [0.0, 1e-7])  # less than lane 5's own limit, which would end the run
+def test_the_plan_of_every_decision_in_the_stretch_is_compared_the_last_one_included(tmp_path, monkeypatch, off):
+    hours, observe = 16, fakes.Home.observe
+
+    def seen(home, t):
+        row = [float(v) for v in observe(home, t)]
+        row[fakes.NAMES.index("indoor_dry_bulb_temperature")] += off if t == hours else 0.0
+        return row
+
+    monkeypatch.setattr(fakes.Home, "observe", seen)
+    monkeypatch.setattr(prove, "STRETCH_HOURS", hours)
+    monkeypatch.setattr(prove, "FOLDER", tmp_path)
+    monkeypatch.setattr(prove.runner, "start", fakes.neighborhood)
+    monkeypatch.setattr(prove, "trial_plans", lambda path, plans: {"largest_difference_in_any_hour": {}})
+    found = prove.stretch("one")
+    assert len(found["hours"]) == len(found["sent_plans_off_by"]) == hours
+    assert found["sent_plans_off_by"][:-1] == [[0.0, 0.0]] * (hours - 1)
+    assert found["sent_plans_off_by"][-1] == [pytest.approx(off, rel=1e-6), 0.0]
+    both = prove.in_the_stretch([found, found])
+    assert both["sent_plans_compared_each"] == hours
+    assert both["passed"] is (off == 0.0)
+
+
 def test_the_replay_repeats_a_recorded_run_and_notices_a_changed_one(tmp_path):
     made = hs.run(Lane1(), tmp_path / "one.jsonl", start=fakes.neighborhood)
     log = hs.read_log(made["path"])
