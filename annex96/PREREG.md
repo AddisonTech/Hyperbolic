@@ -372,3 +372,59 @@ These are from the tuning run of setting 53. The official runs of lane 3 have no
 - **It comes from the riskiest part of the list.** In the two balanced sets, settings 15 to 59, only 8 of the 15 runs with `margin_high` at 0.5 meet the comfort condition, against 14 of 15 at 1.0 and 15 of 15 at 1.5. Setting 16 differs from it only in `margin_low` and meets the condition with 6 extra hours. So lane 3 may not meet the condition in February.
 - **More hours are too warm.** Hours above 24 C are 680 against lane 1's 306. The condition is met because each home has no more hours outside the band in total: the added heat takes away at least as many cold hours as it adds warm ones.
 - It uses more energy than lane 1: 3.6 percent more in the heat pumps and 7.4 percent more in floored load.
+
+### 2026-12-23: Gate 5, second part, lane 5, the official January runs and the spending gate
+
+**Spending gate: 46.8 percent, so lane 4 is to be built, in a later session.** CV3 is 11.439599024245714 and CV5 is 6.085813671269456. The improvement is 46.800463387127046 percent, and 10 or more was needed. The number alone decides. It was read from the unrounded official scores. Every number is in `january_results.json`. The proofs are in `lane5_proof.json`.
+
+#### Lane 5 and its proofs
+
+- Lane 5 is lane 3's optimizer with its frozen settings, given the real future and copies of the simulator's own home models, with error sizes of zero. Nothing in it was tuned. It reads only its planning horizon, and nothing after January 31. No other lane receives its information. `mpc.py` and `lane3.py` did not change.
+- **Replay.** Lane 5's copies were fed the recorded actions of lanes 1 and 2 from the first hour on, and never refreshed. Indoor temperature and charge came out the same in all 25 homes and 744 hours. The largest difference is 0.0 in both lanes.
+- **Trial plans.** All 2,799 plans the optimizer tried in the first 40 decisions were carried out on copies of the simulator. Temperature, charge and battery electricity were the same in every one of the 24 hours ahead: 0.0. Identical heating gave identical temperatures in 231,827 home hours.
+- **Isolation.** Trying plans changed neither the simulator, nor lane 5's own copies, nor the random states.
+- **The whole month.** In both official runs the copies were compared with the simulator in every home and all 744 hours, the last one included. The largest difference is 0.0.
+
+#### What the proofs found, all of it fixed before any full run
+
+- **Cooling cap.** The simulator gives its network the cooling that was delivered, capped at the unit's power. Lane 5's copies were given the demand. The first replay was off by up to 0.0000076 C, above its limit of 0.000001, and failed.
+- **Battery, first hour.** Where a limit cuts a battery's energy, the simulator takes the efficiency from what was asked. The optimizer sends what moved. The charge planned for the first hour was off by up to 0.0013.
+- **Trial plans in batches.** Lane 5 was first built with batched trial plans. They differed from the simulator by up to 0.0000095 C one hour ahead and 0.000034 C at 24 hours. The cause was shown to be 32 bit rounding: in 64 bits the difference between batched and single plans falls to about 0.00000000000001 C. Small as it is, it changed an action by more than 0.001 in 13 of 40 tested decisions. Batched plans were replaced by the simulator's exact steps, and there is no switch back.
+
+#### Departure from the design
+
+Lane 5 also gets the data file's indoor temperatures for hours 0 to 13. The simulator uses them until its networks take over. The list in `lane3_design.md` does not name this. The design file is unchanged.
+
+#### The runs
+
+- All nine runs, the diagnostic run and two of each lane, started from one clean commit, `fa224b3`. No code changed between or after them.
+- The two logs of each lane are identical.
+- Lanes 1 and 2 repeat every number recorded in the first part. Lane 3 repeats the log of tuning run 53 in every number.
+- No solve failed, the fallback was never used and the harness cut no battery request in lanes 3 and 5.
+- The two lane 5 runs took 6,323 and 6,383 seconds, side by side: about 1 hour 46 minutes.
+
+| January | Lane 1 | Lane 2 | Lane 3 | Lane 5 |
+|---|---|---|---|---|
+| Deciding number (mean daily CV-RMSE) | 35.83 | 15.59 | 11.44 | 6.09 |
+| Median day, worst day | 35.37, 58.34 | 13.74, 32.94 | 10.55, 26.61 | 5.57, 25.88 |
+| Comfort condition | reference | met, worst home 7 extra hours | met, no home has extra hours | met, worst homes 3 extra hours (245723 and 525859) |
+| Home hours above 24 C | 306 | 560 | 680 | 333 |
+| Home hours below 20 C | 13,680 | 12,772 | 12,633 | 12,862 |
+| Coldest indoor temperature | 7.2 C | 6.0 C | 6.5 C | -3.1 C |
+| Heat pump energy | 60,075 kWh | 61,932 kWh (+3.1%) | 62,223 kWh (+3.6%) | 60,445 kWh (+0.6%) |
+| Total energy, floored | 68,788 kWh | 72,195 kWh (+5.0%) | 73,872 kWh (+7.4%) | 72,314 kWh (+5.1%) |
+
+#### The diagnostic run, which is not a lane
+
+Lane 3's fitted models, frozen settings, error margins and safeguards, with only the future replaced by the real one. It was run once, as declared, and is logged as `diagnostic_real_future`. It touched no tuning, no selection and no gate.
+
+- Its deciding number is 3.69. That is lower than lane 5's 6.09, and it is lower on 22 of the 31 days.
+- **It does not meet the comfort condition.** Two homes have more than 7 extra hours: 223581 with 18 and 88386 with 8.
+- It has 674 home hours above 24 C, 61,689 kWh in the heat pumps (+2.7%) and 73,480 kWh in total (+6.8%).
+
+#### What this does not show
+
+- **Lane 5 is not the best that can be done.** The diagnostic run tracks the target better with simpler models, though it fails on comfort. So perfect information in this optimizer is not a ceiling, and 46.8 percent is not the most that lane 3 could gain. Why lane 5 does worse was not tested. One difference that may matter: with error sizes of zero lane 5 holds no home to its thermostat, while the diagnostic run holds 8 of 25 on average.
+- **It does not show that AI will help.** The gate says that lane 4 is worth its cost to test. Lane 4 will not have the real future, and with lane 3's own models the real future alone took the number from 11.44 to 3.69.
+- **The comfort condition counts hours and not depth.** Under lane 5, home 376570 fell from 20.8 C to -3.1 C in one hour. The thermostat itself asked for no heat in that hour, and the optimizer's comfort limit follows the thermostat's path, so the plan was not charged for it. A real house does not cool like that. It is how the simulator's network for that home behaves.
+- This is January, the month lane 3 was tuned on. February has not been opened.
