@@ -190,7 +190,7 @@ Fixed limits: 2 passes, 4 linear programs, at most 20,000 simplex iterations eac
 | `stored_value` | 0, 0.03, 0.08 | value of energy left at the horizon, as a gap |
 | `tomorrow_weight` | 0.25, 0.5, 1.0 | weight of hours whose target is not released |
 
-**The list: 59 runs.** Batteries only, the middle setting, each number moved alone to its low and high value (12), a balanced set of 27 and a balanced set of 18 (standard three level arrays). Any repeat is dropped, not replaced. The list is committed in `lane3_tuning.json` before any lane 3 run with a setting. Batteries only sets both margins to 100, so rule 2 in c applies to every home. It is run first and alone. Its temperatures and heating have to be lane 1's exactly, or nothing else is run. It also means at least one setting should meet the comfort condition. The middle setting is run second and alone, and is the timed run of step 4d. Both are recorded as their runs in the list, so the total stays at 59.
+**The list: 59 runs.** Batteries only, the middle setting, each number moved alone to its low and high value (12), a balanced set of 27 and a balanced set of 18 (standard three level arrays). With the usual labels two rows of the 18 repeat other settings, so the levels of its last column are relabeled. That keeps it balanced and gives 59 different settings. The list is committed in `lane3_tuning.json` before any lane 3 run with a setting. Batteries only sets both margins to 100, so rule 2 in c applies to every home. It is run first and alone. Its temperatures and heating have to be lane 1's exactly, or nothing else is run. It also means at least one setting should meet the comfort condition. The middle setting is run second and alone, and is the timed run of step 4d. Both are recorded as their runs in the list, so the total stays at 59.
 
 **Fixed, not tuned:** horizon 24 hours. Passes, programs and iteration limit as in f. Steps 1, 1/2, 1/4. Break points of the square. 0.05 in the day weight. Comfort price 0.5 per C and hour. **Buffer 0.1 C inside the band, in both lanes.** Least estimated target, a quarter of today's. Battery throughput price 0.001 of the tracking price. 95th percentile. The 6 hours in rule 2. Three past hours, ridge 1e-6, 7 days and one half for `v`. 7 days for other load, 10 for solar. Slope steps of 5 percent of rated heat pump power. Battery efficiency taken at the planned power, or at half of rated power where the plan is under 5 percent of it.
 
@@ -221,7 +221,7 @@ The optimizer is handed only the part inside its horizon. The information covers
 
 ## i. Identification runs: 4
 
-The 62 logs hold two policies, and lane 2 never added more than 0.6 of rated power or cut more than half the request. An optimizer will do both, and will hold them for several hours. A model that has never seen that may be wrong exactly where the plan goes. These runs are not scored and no setting is chosen from them.
+The 61 logs hold two policies, and lane 2 never added more than 0.6 of rated power or cut more than half the request. An optimizer will do both, and will hold them for several hours. A model that has never seen that may be wrong exactly where the plan goes. These runs are not scored and no setting is chosen from them.
 
 | Run | Heating | Battery | Seed |
 |---|---|---|---|
