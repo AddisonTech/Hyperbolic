@@ -1,0 +1,260 @@
+"""The hindsight diagnostic's processes, proofs, record and report, on made up homes. No simulator."""
+
+import copy
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "annex96"), str(ROOT / "annex96" / "tools"), str(Path(__file__).parent)]
+
+import annex96_hindsight_fakes as made_up  # noqa: E402
+import harness  # noqa: E402
+import hindsight as hs  # noqa: E402
+import run_hindsight as tool  # noqa: E402
+from lane3 import FROZEN, Lane3  # noqa: E402
+
+LANE_1 = {"a": [24, 48, 72], "b": [24, 48, 72]}
+SIX = hs.branches("A")[:3] + hs.branches("A")[9:12]
+
+
+@pytest.fixture(scope="module")
+def ran(tmp_path_factory):
+    """A small stage from end to end: the proofs, the stage and lane 3's own log, with two real processes."""
+    folder = tmp_path_factory.mktemp("hindsight")
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("installed_packages", "code_state", "build_thermostat"):
+            patch.setattr(harness, name, getattr(harness, name))
+        patch.setattr(harness.runner, "start", lambda *a, **k: pytest.fail("the simulator was started"))
+        env, parameters = made_up.make()
+        path = harness.run(Lane3(parameters, **FROZEN), folder / "lane3_a.jsonl", start=lambda: env)["path"]
+        official = path, hashlib.sha256(path.read_bytes()).hexdigest()
+        patch.setattr(tool, "official", lambda lane: official)
+        patch.setattr(tool, "FOLDER", folder)
+        patch.setattr(tool.hs, "branches", lambda stage: SIX)
+        proofs = tool.prove("A", "small", LANE_1, made_up.make, 2, out_days=())
+        result = tool.run_stage("A", "small", LANE_1, made_up.make, 2)
+    return {"folder": folder, "proofs": proofs, "result": result, "official": official}
+
+
+def test_the_forced_run_is_lane_3s_log_and_gives_the_same_one_after_another(ran):
+    proofs = ran["proofs"]
+    assert proofs["passed"] and proofs["official_log"]["passed"] and proofs["numbers_as_recorded"]
+    assert proofs["one_after_another"] == {"branch_days": 18, "different": 0, "starting_states_unchanged": True}
+    first, rows = tool.split(ran["folder"] / "small_forced.jsonl")
+    assert rows == tool.split(ran["official"][0])[1]
+    assert json.loads(first)["lane"] == "diagnostic_daily_settings" and not json.loads(first)["official"]
+
+
+def test_the_stage_counts_and_its_schedule_run_straight_through_gives_its_rows(ran):
+    result = ran["result"]
+    assert result["counts"] and all(result["proofs"].values()) and len(result["proofs"]) == 5
+    days = result["days"]
+    assert sum(result["setting_53_days"].values()) == len(days) == 3
+    assert any(d["chosen"] != 1 for d in days)  # so another branch than lane 3's was carried on
+    for d in days:
+        assert d["cv_rmse"] == min(d["cv_rmse_by_branch"]) and len(d["cv_rmse_by_branch"]) == 6
+    first = harness.read_log(ran["official"][0])
+    assert [d["lane_3_cv_rmse"] for d in days] == harness.score(first)["tracking"]["daily_cv_rmse"]
+    assert days[0]["cv_rmse_by_branch"][0] == days[0]["lane_3_cv_rmse"]  # day 1 starts where lane 3 does
+    assert result["deciding_number"] == pytest.approx(sum(d["cv_rmse"] for d in days) / 3, abs=1e-12)
+
+
+def test_every_branch_is_recorded_and_the_seconds_are_kept_apart(ran):
+    lines = [json.loads(x) for x in (ran["folder"] / "small.branches.jsonl").read_text().splitlines()]
+    assert lines[0]["branches"] == SIX and [(r["day"], r["branch"]) for r in lines[1:]] == [
+        (d, b) for d in (1, 2, 3) for b in range(1, 7)]
+    assert not any("seconds" in key for r in lines[1:] for key in r)
+    assert len((ran["folder"] / "small.timing.jsonl").read_text().splitlines()) == 19
+
+
+def test_another_log_or_another_first_line_is_not_taken_for_the_official_one(ran, tmp_path):
+    path, (official, digest) = ran["folder"] / "small_forced.jsonl", ran["official"]
+    first, rows = tool.split(path)
+    changed = tmp_path / "changed.jsonl"
+    changed.write_bytes(first + rows[:-3] + b"9" + rows[-2:])
+    assert not tool.against_the_official_log(changed, official, digest)["passed"]
+    header = json.loads(first)
+    header["equipment"]["a"]["battery_kwh"] += 1
+    changed.write_bytes(json.dumps(header).encode() + b"\n" + rows)
+    found = tool.against_the_official_log(changed, official, digest)
+    assert found["fields_that_differ"] == ["equipment"] and not found["passed"]
+
+
+# What stops a stage
+
+class FakeTeam:
+    """Two days of made up answers, for what cannot go wrong with real copies."""
+
+    def __init__(self, untouched=True, held="end", tie=True):
+        self.untouched, self.held, self.tie = untouched, held, tie
+
+    def play(self, day, settings):
+        return [{"record": {"day": day, "branch": n, "cv_rmse": 5.0 + (0 if self.tie else n), "out": False,
+                            "worst_extra_hours": 0, "extra_hours": {"a": 0}, "end_fingerprint": "end"},
+                 "rows": "", "actions": [], "controller": b"", "seconds": 1.0, "copy_seconds": 0.1}
+                for n in range(1, len(settings) + 1)]
+
+    def everyone(self, what, *arguments):
+        return [True, self.untouched] if what == "unchanged" else ["end", self.held]
+
+
+@pytest.mark.parametrize("team, reason", [
+    (FakeTeam(untouched=False), "day 1: the starting state"), (FakeTeam(held="other"), "day 1: a process does not"),
+    (FakeTeam(tie=False), "day 2: branches that differ only in tomorrow_weight")])
+def test_a_failed_proof_stops_the_run(tmp_path, team, reason):
+    with pytest.raises(tool.ProofFailed, match=reason):
+        tool.carry(team, SIX[:3], tmp_path / "x.jsonl", {"steps": 48}, forced=False)
+
+
+def test_the_forced_run_has_to_be_out_on_exactly_the_days_written_down(ran, monkeypatch, tmp_path):
+    assert tool.OUT_IN_THE_FORCED_RUN == [22, 23]
+    monkeypatch.setattr(tool, "FOLDER", tmp_path)
+    monkeypatch.setattr(tool, "official", lambda lane: ran["official"])
+    monkeypatch.setattr(tool.hs, "branches", lambda stage: SIX[:3])
+    monkeypatch.setattr(tool, "again_in_turn", lambda *a: pytest.fail("it went on"))
+    for name in ("installed_packages", "code_state", "build_thermostat"):
+        monkeypatch.setattr(harness, name, getattr(harness, name))
+    made_up.replace_in_the_harness()
+    found = tool.prove("A", "out", LANE_1, made_up.make, 1, out_days=(2,))
+    assert found["official_log"]["passed"] and found["setting_53_out_on_days"] == [] and not found["passed"]
+
+
+def broken():
+    raise ValueError("no homes today")
+
+
+def test_an_error_in_a_process_ends_the_run_with_its_reason():
+    team = tool.Team(broken, LANE_1, 1)
+    with pytest.raises(RuntimeError, match="no homes today"):
+        team.__enter__()
+    assert not any(p.is_alive() for p in team.processes)
+
+
+# The order of things
+
+def done(counts=True, passes=False):
+    return {"proofs": {"passed": True, "code_sha256": "c"}, "result": {"counts": counts, "passes": passes}}
+
+
+@pytest.mark.parametrize("stages, what, stage, reason", [
+    ({}, "stage", "A", "before its proofs"), ({}, "prove", "B", "stage A comes first"),
+    ({"A": {"proofs": {"passed": False, "code_sha256": "c"}}}, "stage", "A", "before its proofs"),
+    ({"A": {"proofs": {"passed": True, "code_sha256": "old"}}}, "stage", "A", "before its proofs"),
+    ({"A": done()}, "stage", "A", "has been run"), ({"A": done()}, "prove", "A", "has been run"),
+    ({"A": done(counts=False)}, "prove", "B", "has to count"), ({"A": done()}, "stage", "B", "before its proofs"),
+    ({"A": {**done(), "result": {"counts": False, "code_sha256": "c"}}}, "stage", "A", "did not count with this code"),
+    ({"A": {**done(), "fixed": {}}}, "fixed", "A", "have been made"),
+    ({"A": done(), "B": done(passes=True)}, "fixed", "B", "of stage A come first"),
+    ({"A": {}}, "fixed", "A", "come after the stage"), ({"A": done(), "B": done()}, "fixed", "B", "only made if"),
+    ({"A": done(passes=True), "B": done(passes=True)}, "fixed", "B", "only made if")])
+def test_what_may_not_be_run_yet(stages, what, stage, reason):
+    with pytest.raises(SystemExit, match=reason):
+        tool.allowed({"stages": stages}, what, stage, "c")
+
+
+@pytest.mark.parametrize("stages, what, stage", [
+    ({}, "prove", "A"), ({"A": {"proofs": {"passed": True, "code_sha256": "c"}}}, "stage", "A"),
+    ({"A": done()}, "fixed", "A"), ({"A": done(passes=True)}, "prove", "B"), ({"A": done()}, "prove", "B"),
+    ({"A": {**done(), "fixed": {}}, "B": done(passes=True)}, "fixed", "B")])
+def test_what_may_be_run(stages, what, stage):
+    tool.allowed({"stages": stages}, what, stage, "c")
+
+
+def test_nothing_is_started_from_a_tree_that_is_not_clean(monkeypatch):
+    monkeypatch.setattr(harness, "code_state", lambda: ("0" * 40, False))
+    monkeypatch.setattr(tool, "prove", lambda *a: pytest.fail("it was started"))
+    with pytest.raises(SystemExit, match="commit first"):
+        tool.main(["prove", "A"])
+
+
+# The report
+
+def day(number, chosen, *branches, all_out=False):
+    return {"day": number, "chosen": chosen, "every_branch_out": all_out, "records": [
+        {"branch": n, "cv_rmse": cv, "out": extra > 7, "worst_extra_hours": extra, "worst_home": "a",
+         "extra_hours": {"a": extra}, "homes_held_by_margins": 4, "homes_held_by_surprise": 2,
+         "solve_status": {"ok": 24}} for n, (cv, extra) in enumerate(branches, 1)]}
+
+
+def test_the_report_keeps_losing_on_tracking_apart_from_being_out():
+    days = [day(1, 1, (5.0, 0), (6.0, 0)), day(2, 2, (5.0, 0), (4.0, 0)), day(3, 2, (3.0, 8), (4.0, 0)),
+            day(4, 2, (3.0, 9), (4.0, 8), all_out=True)]
+    cv = [5.0, 4.0, 4.0, 4.0]
+    found = {"deciding_number": 4.25, "daily_cv_rmse": cv, "comfort_condition_met": False, "worst_extra_hours": 8}
+    out = tool.stage_result(found, days, [6.0, 4.0, 5.0, 3.0])
+    assert out["setting_53_days"] == {"chosen": 1, "lost_on_tracking": 1, "out_under_the_comfort_rule": 1,
+                                      "every_branch_out": 1}
+    assert [d.get("setting_53_had_the_lower_cv_rmse") for d in out["days"]] == [None, None, True, True]
+    assert out["days_better_than_lane_3"] == 2 and out["days_rule_4_was_used"] == 1
+    assert out["days_each_branch_was_chosen"] == {"1": 1, "2": 3} and not out["passes"]
+    assert out["days"][2]["branches_out"] == [1] and out["change_in_percent"] == pytest.approx(-62.85, abs=0.01)
+
+
+def test_the_best_fixed_setting_is_given_twice():
+    def run(branch, number, met, out_days):
+        return {"branch": branch, "deciding_number": number, "comfort_condition_met": met,
+                "days_out_under_the_comfort_rule": out_days}
+
+    runs = [run(1, 11.4, True, [22, 23]), run(2, 11.0, False, [31]), run(3, 11.6, True, [])]
+    assert tool.best_fixed(runs) == {"by_the_monthly_condition": 1, "never_out_to_date": 3}
+    assert tool.best_fixed(runs[1:2]) == {"by_the_monthly_condition": None, "never_out_to_date": None}
+
+
+def test_the_settings_run_in_tuning_are_the_ones_written_down():
+    runs = json.loads(tool.TUNING.read_text())["corrected_optimizer"]["runs"]
+    a, b = hs.branches("A"), hs.branches("B")
+    assert [r["run"] for r in runs if r["settings"] in a] == [22, 53]
+    assert [r["run"] for r in runs if r["settings"] in b and r["settings"] not in a] == [21, 23, 44]
+
+
+def test_a_fixed_run_goes_through_the_harness_and_cannot_pass_for_lane_3(tmp_path, monkeypatch):
+    for name in ("installed_packages", "code_state", "build_thermostat"):
+        monkeypatch.setattr(harness, name, getattr(harness, name))
+    out = tool.one_fixed((4, SIX[3], tmp_path / "f.jsonl", LANE_1, made_up.make))
+    header = harness.read_log(tmp_path / "f.jsonl")["header"]
+    assert header["lane"] == "diagnostic_fixed_setting" and out["branch"] == 4 and out["settings"] == SIX[3]
+    assert {k: header["settings"][k] for k in SIX[3]} == SIX[3]
+    task = (4, SIX[3], tmp_path / "f.jsonl", LANE_1, lambda: pytest.fail("it was made again"))
+    assert tool.one_fixed(task) == out
+    (tmp_path / "f.jsonl").write_text("another log")
+    with pytest.raises(RuntimeError, match="not the log that was recorded"):
+        tool.one_fixed(task)
+
+
+def made(number):
+    return {"branch": number, "deciding_number": 12.0 - number, "comfort_condition_met": number < 5,
+            "days_out_under_the_comfort_rule": []}
+
+
+def test_every_setting_has_one_fixed_run_and_the_ones_already_made_are_not_repeated(monkeypatch):
+    class Pool:
+        def __init__(self, *a, **k): ...
+        def __enter__(self): return self
+        def __exit__(self, *a): ...
+        def imap_unordered(self, f, tasks, chunksize): return iter([made(t[0]) for t in tasks[::-1]])
+
+    monkeypatch.setattr(tool.SPAWN, "Pool", Pool)
+    monkeypatch.setattr(tool, "run_in_tuning", lambda settings, lane_1: [made(1), made(14)])
+    content = tool.fixed("A", "abc", LANE_1, {"stages": {"A": done()}})
+    own = content["stages"]["A"]["fixed"]
+    assert [r["branch"] for r in own["runs"]] == list(range(1, 28)) and own["best"]["by_the_monthly_condition"] == 4
+    content["stages"]["B"] = done(passes=True)
+    both = tool.fixed("B", "abc", LANE_1, content)["stages"]["B"]["fixed"]["runs"]
+    assert [r["branch"] for r in both] == list(range(1, 82))
+
+
+def test_the_record_keeps_what_it_replaces_and_does_not_round_what_a_pass_is_read_from(tmp_path, monkeypatch):
+    monkeypatch.setattr(tool, "OUTPUT", tmp_path / "out.json")
+    first = tool.kept({}, "A", "proofs", {"passed": False})
+    before = copy.deepcopy(first)
+    second = tool.kept(first, "A", "proofs", {"passed": True})
+    assert first == before and second["stages"]["A"]["earlier"] == [{"proofs": {"passed": False}}]
+    number = hs.PASS_BELOW - 1e-12
+    tool.save(tool.kept(second, "A", "result", {"deciding_number": number, "has_to_be_below": hs.PASS_BELOW,
+                                                "change_in_percent": 1 / 3}))
+    result = json.loads((tmp_path / "out.json").read_text())["stages"]["A"]["result"]
+    assert result == {"deciding_number": number, "has_to_be_below": hs.PASS_BELOW, "change_in_percent": 0.333333}

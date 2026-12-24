@@ -1,0 +1,537 @@
+"""Runs the January hindsight diagnostic (PREREG.md, 2026-12-24). It is not a lane. january_hindsight.json: calculated
+numbers only.
+
+    python annex96/tools/run_hindsight.py prove A
+    python annex96/tools/run_hindsight.py stage A
+    python annex96/tools/run_hindsight.py fixed A
+    python annex96/tools/run_hindsight.py prove B
+    python annex96/tools/run_hindsight.py stage B
+    python annex96/tools/run_hindsight.py fixed B
+
+prove  The forced run: lane 3's own setting is chosen every day while every other branch is run and thrown away. Its rows
+       have to be those of lane 3's official log. Then the same branches again one after another, in processes that carry
+       lane 3 from hour 0 and are handed nothing.
+stage  Only after its proofs have passed with the code as it is now. Afterwards the chosen settings are run once from
+       start to finish through the unchanged harness, and the rows have to be the same.
+fixed  The stage's other settings, each for the whole month. For reference only. For stage B only if stage A fails and
+       stage B passes.
+
+Each command needs a clean tree, and its record has to be committed before the next one. Logs go to annex96_runs in the
+home folder, under hindsight, with the commit in their names. Nothing is ever overwritten: a run that was broken off
+leaves its log, and has to be moved away by hand before the same commit can make it again. A stage that counts is never
+run again, and one that does not is not run again with the same code.
+
+Seven processes each hold the state that carries over. A process copies it, runs one branch on the copy and throws the
+copy away. Once a day's branch is chosen, every process follows it, and then has to hold the state that the branch ended
+in.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import hashlib
+import json
+import multiprocessing
+import platform
+import sys
+import time
+import traceback
+from multiprocessing.connection import wait
+from pathlib import Path
+from typing import Callable, Mapping, Sequence
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(HERE), str(HERE / "tools")]
+
+import harness  # noqa: E402
+import hindsight as hs  # noqa: E402
+import runner  # noqa: E402
+import scorer  # noqa: E402
+from fingerprint import random_states  # noqa: E402
+from january_checks import rounded  # noqa: E402
+from lane3 import FROZEN  # noqa: E402
+from lane5 import code_hash  # noqa: E402
+
+OUTPUT = HERE / "january_hindsight.json"
+RESULTS, TUNING = HERE / "january_results.json", HERE / "lane3_tuning.json"
+OFFICIAL, FOLDER = harness.RUNS / "part2", harness.RUNS / "hindsight"
+CODE = ("harness.py", "hindsight.py", "lane3.py", "lane3_parameters.json", "mpc.py", "runner.py", "scorer.py",
+        "tools/fingerprint.py", "tools/run_hindsight.py")
+PROCESSES = 7
+SPAWN = multiprocessing.get_context("spawn")
+OUT_IN_THE_FORCED_RUN = [22, 23]  # lane 3's own path under the comfort rule to date, from its official log
+MAY_DIFFER = {"lane", "run", "official", "code_commit", "clean_tree", "settings"}  # of a log's first line
+
+
+class ProofFailed(Exception):
+    """The stage does not count, and work stops."""
+
+
+def january():
+    """The simulator on the January copies, and lane 3's own parameters."""
+    return runner.start(), None
+
+
+# The processes
+
+class Worker:
+    """One process's share: the state that carries over, and branches run on copies of it."""
+
+    def __init__(self, make: Callable, lane_1: Mapping[str, Sequence[int]]):
+        self.state, self.lane_1 = hs.begin(*make()), lane_1
+        self.look()
+
+    def look(self) -> str:
+        self.start = self.state.fingerprint(), random_states()
+        return self.start[0]
+
+    def facts(self) -> dict:
+        env, controller = self.state.env, self.state.controller
+        return {"steps": controller.steps, "homes": list(controller.homes), "equipment": controller.planner.equipment,
+                "home_columns": hs.home_columns(env), "fingerprint": self.start[0]}
+
+    def branch(self, day: int, number: int, settings: Mapping[str, float]) -> dict:
+        began = time.perf_counter()
+        state = self.state.copied()
+        copied = time.perf_counter()
+        out = hs.play(state, settings, day, self.lane_1)
+        out["record"] = {"branch": number, **out["record"]}
+        return {**out, "seconds": time.perf_counter() - began, "copy_seconds": copied - began}
+
+    def unchanged(self) -> bool:
+        """Whether the starting state and the random states are what they were before the day's branches."""
+        return (self.state.fingerprint(), random_states()) == self.start
+
+    def follow(self, actions, controller) -> str:
+        hs.follow(self.state, actions, controller)
+        return self.look()
+
+
+def serve(pipe, make, lane_1) -> None:
+    """A process that answers one request at a time."""
+    try:
+        worker = Worker(make, lane_1)
+        pipe.send((True, worker.facts()))
+        while True:
+            what, arguments = pipe.recv()
+            if what == "stop":
+                return
+            pipe.send((True, getattr(worker, what)(*arguments)))
+    except EOFError:
+        return
+    except BaseException:  # the reason goes to the process that asked, which stops everything
+        pipe.send((False, traceback.format_exc()))
+
+
+class Team:
+    """The processes. Which one runs a branch depends on which is free, and nothing in a result depends on that."""
+
+    def __init__(self, make: Callable, lane_1: Mapping, processes: int = PROCESSES):
+        self.pipes, self.processes = [], []
+        for _ in range(processes):
+            mine, theirs = SPAWN.Pipe()
+            process = SPAWN.Process(target=serve, args=(theirs, make, lane_1), daemon=True)
+            process.start()
+            theirs.close()
+            self.pipes.append(mine)
+            self.processes.append(process)
+
+    def __enter__(self) -> "Team":
+        try:
+            facts = [self.answer(p) for p in self.pipes]
+        except BaseException:
+            self.__exit__()
+            raise
+        if any(f != facts[0] for f in facts):
+            self.__exit__()
+            raise ProofFailed("the processes do not start from the same state")
+        self.facts = facts[0]
+        return self
+
+    def __exit__(self, *_) -> None:
+        for pipe in self.pipes:
+            pipe.close()
+        for process in self.processes:
+            process.terminate()
+            process.join()
+
+    @staticmethod
+    def answer(pipe):
+        try:
+            fine, value = pipe.recv()
+        except EOFError:
+            raise RuntimeError("a process ended without an answer") from None
+        if not fine:
+            raise RuntimeError(f"a process stopped:\n{value}")
+        return value
+
+    def everyone(self, what: str, *arguments) -> list:
+        for pipe in self.pipes:
+            pipe.send((what, arguments))
+        return [self.answer(p) for p in self.pipes]
+
+    def play(self, day: int, settings: Sequence[Mapping]) -> list[dict]:
+        """Every branch of a day, in the branch order."""
+        left, free, busy, done = collections.deque(enumerate(settings, 1)), list(self.pipes), {}, {}
+        while left or busy:
+            while left and free:
+                number, own = left.popleft()
+                pipe = free.pop()
+                pipe.send(("branch", (day, number, own)))
+                busy[pipe] = number
+            for pipe in wait(list(busy)):
+                done[busy.pop(pipe)] = self.answer(pipe)
+                free.append(pipe)
+        return [done[n] for n in sorted(done)]
+
+
+# A month of days
+
+def header_for(facts: Mapping, kind: str, stage: str) -> dict:
+    """A log's first line, with the fields harness.run writes."""
+    commit, clean = harness.code_state()
+    return {"format": harness.LOG_FORMAT, "lane": hs.DailySettings.lane, "run": 1, "official": False,
+            "code_commit": commit, "clean_tree": clean, "settings": {"kind": kind, "stage": stage},
+            "simulator_commit": runner.SOURCE_COMMIT, "python": platform.python_version(),
+            "packages": harness.installed_packages(), "packages_match_environment_txt": True, "steps": facts["steps"],
+            "homes": facts["homes"], "equipment": facts["equipment"], "notes": harness.NOTES,
+            "home_columns": facts["home_columns"], "hour_columns": list(harness.HOUR_COLUMNS)}
+
+
+def carry(team: Team, settings: Sequence[Mapping], path: Path, header: Mapping, forced: bool) -> list[dict]:
+    """Every day's branches, the choice, and the chosen state carried on. Returns each day's records and choice.
+
+    Three files: the carried run's log, every branch's record, and the seconds, which differ from run to run.
+    """
+    log = harness.Log(path, header)
+    beside = harness.Log(path.with_suffix(".branches.jsonl"), {"log": path.name, "branches": list(settings)})
+    timing = harness.Log(harness.timing_path(path), {"log": path.name, "columns": [
+        "day", "branch", "seconds", "of which copying"]})
+    days, last = [], header["steps"] // scorer.HOURS
+    try:
+        for day in range(1, last + 1):
+            began = time.perf_counter()
+            played = team.play(day, settings)
+            records = [p["record"] for p in played]
+            for p in played:
+                beside.write(p["record"])
+                timing.write([day, p["record"]["branch"], p["seconds"], p["copy_seconds"]])
+            if not all(team.everyone("unchanged")):
+                raise ProofFailed(f"day {day}: the starting state or the random states changed")
+            by_rule, all_out = hs.choose(records)
+            number = 1 if forced else by_rule
+            if day == last and not hs.ties_without_tomorrow(settings, records):
+                raise ProofFailed(f"day {day}: branches that differ only in tomorrow_weight do not tie")
+            chosen = played[number - 1]
+            log.file.write(chosen["rows"])
+            days.append({"day": day, "chosen": number, "every_branch_out": all_out, "records": records})
+            if day < last:
+                held = team.everyone("follow", chosen["actions"], chosen["controller"])
+                if any(h != chosen["record"]["end_fingerprint"] for h in held):
+                    raise ProofFailed(f"day {day}: a process does not hold the state the chosen branch ended in")
+            print(f"day {day:2d} branch {number:2d} {records[number - 1]['cv_rmse']:7.3f} "
+                  f"{time.perf_counter() - began:5.0f} s", flush=True)
+    finally:
+        for file in (log, beside, timing):
+            file.close()
+    return days
+
+
+def one_after_another(task: tuple) -> tuple[list[dict], bool]:
+    """Some days' branches, run one after another in a process that carries lane 3 from hour 0 itself. Also whether
+    every starting state was left as it was."""
+    make, lane_1, settings, own_days = task
+    worker, out, same = Worker(make, lane_1), [], True
+    for day in range(1, max(own_days, default=0) + 1):
+        if day in own_days:
+            worker.look()
+            out += [worker.branch(day, n, s)["record"] for n, s in enumerate(settings, 1)]
+            same = same and worker.unchanged()
+        hs.play(worker.state, settings[0], day, lane_1)
+    return out, same
+
+
+def again_in_turn(make, lane_1, settings, days: int, processes: int = PROCESSES) -> tuple[list[dict], bool]:
+    tasks = [(make, lane_1, settings, range(first, days + 1, processes)) for first in range(1, processes + 1)]
+    with SPAWN.Pool(processes) as pool:
+        parts = pool.map(one_after_another, tasks, chunksize=1)
+    return sorted((r for records, _ in parts for r in records),
+                  key=lambda r: (r["day"], r["branch"])), all(same for _, same in parts)
+
+
+# What is compared
+
+def split(path: Path) -> tuple[bytes, bytes]:
+    """A log's first line and everything after it."""
+    first, rows = path.read_bytes().split(b"\n", 1)
+    return first + b"\n", rows
+
+
+def against_the_official_log(path: Path, official: Path, digest: str) -> dict:
+    """The new rows, hashed under the official log's first line, and the fields of the two first lines that should
+    agree."""
+    (mine, rows), (theirs, _) = split(path), split(official)
+    own, its = json.loads(mine), json.loads(theirs)
+    differ = sorted(k for k in set(own) | set(its) if k not in MAY_DIFFER and own.get(k) != its.get(k))
+    found = hashlib.sha256(theirs + rows).hexdigest()
+    return {"sha256_under_the_official_first_line": found, "official_sha256": digest, "fields_that_differ": differ,
+            "passed": found == digest and not differ and its["settings"] == {**FROZEN, "batteries_only": False}}
+
+
+def month(path: Path, lane_1: Mapping[str, Sequence[int]]) -> dict:
+    """What a whole run's log says, worked out from the log alone. Unrounded."""
+    log = harness.read_log(path)
+    score = harness.score(log)
+    outside = hs.outside_to_date(log["run"].indoor_c)
+    days = [hs.comfort_to_date(outside, lane_1, d) for d in range(1, score["scored_days"] + 1)]
+    return {"deciding_number": score["tracking"]["deciding_number"], "daily_cv_rmse": score["tracking"]["daily_cv_rmse"],
+            "comfort_condition_met": days[-1]["met"], "worst_extra_hours": max(days[-1]["extra_hours"].values()),
+            "extra_hours_by_day": [d["extra_hours"] for d in days],
+            "days_out_under_the_comfort_rule": [n for n, d in enumerate(days, 1) if not d["met"]]}
+
+
+def as_recorded(found: Mapping, days: Sequence[Mapping]) -> bool:
+    """Whether the carried log gives the numbers the choices were made by, exactly."""
+    chosen = [d["records"][d["chosen"] - 1] for d in days]
+    return (found["daily_cv_rmse"] == [r["cv_rmse"] for r in chosen]
+            and found["extra_hours_by_day"] == [r["extra_hours"] for r in chosen])
+
+
+def stage_result(found: Mapping, days: Sequence[Mapping], lane_3: Sequence[float]) -> dict:
+    """Everything PREREG.md says is reported about a stage."""
+    each, fates, picked = [], collections.Counter(), collections.Counter()
+    for d, before in zip(days, lane_3):
+        records, chosen = d["records"], d["records"][d["chosen"] - 1]
+        first = records[0]
+        fate = hs.fate_of_the_first(records, d["chosen"], d["every_branch_out"])
+        fates[fate] += 1
+        picked[d["chosen"]] += 1
+        each.append({
+            "day": d["day"], "chosen": d["chosen"], "cv_rmse": chosen["cv_rmse"], "lane_3_cv_rmse": before,
+            "worst_home": chosen["worst_home"], "worst_home_extra_hours": chosen["worst_extra_hours"],
+            "homes_held_by_margins": chosen["homes_held_by_margins"],
+            "homes_held_by_surprise": chosen["homes_held_by_surprise"], "rule_4_used": d["every_branch_out"],
+            "setting_53": fate,
+            **({"setting_53_had_the_lower_cv_rmse": first["cv_rmse"] < chosen["cv_rmse"]} if first["out"] else {}),
+            "solve_status": chosen["solve_status"], "cv_rmse_by_branch": [r["cv_rmse"] for r in records],
+            "branches_out": [r["branch"] for r in records if r["out"]]})
+    number = found["deciding_number"]
+    return {
+        "deciding_number": number, "has_to_be_below": hs.PASS_BELOW, "change_in_percent": (number / hs.LANE_3 - 1) * 100,
+        "comfort_condition_met": found["comfort_condition_met"],
+        "worst_home_extra_hours": found["worst_extra_hours"],
+        "passes": hs.passes(number, found["comfort_condition_met"]),
+        "days_better_than_lane_3": sum(a < b for a, b in zip(found["daily_cv_rmse"], lane_3)),
+        "days_each_branch_was_chosen": {str(n): picked[n] for n in sorted(picked)},
+        "days_rule_4_was_used": sum(d["every_branch_out"] for d in days),
+        "setting_53_days": {k: fates[k] for k in (hs.CHOSEN, hs.LOST, hs.OUT, hs.ALL_OUT)}, "days": each}
+
+
+def best_fixed(runs: Sequence[Mapping]) -> dict:
+    """The best fixed setting twice: by the month's comfort condition, and never out under the rule to date."""
+    def best(among):
+        return min(among, key=lambda r: (r["deciding_number"], r["branch"]))["branch"] if among else None
+
+    return {"by_the_monthly_condition": best([r for r in runs if r["comfort_condition_met"]]),
+            "never_out_to_date": best([r for r in runs if not r["days_out_under_the_comfort_rule"]])}
+
+
+# The record
+
+def kept(content: Mapping, stage: str, what: str, value: Mapping) -> dict:
+    """The content with a stage's new record. One that it replaces is kept under "earlier"."""
+    stages = dict(content.get("stages", {}))
+    own = dict(stages.get(stage, {"branches": hs.branches(stage)}))
+    if what in own:
+        own["earlier"] = [*own.get("earlier", []), {what: own[what]}]
+    return {**content, "stages": {**stages, stage: {**own, what: value}}}
+
+
+def save(content: Mapping) -> None:
+    """Written beside the file and moved over it. The numbers a pass is read from are not rounded."""
+    out = rounded(content)
+    for stage, own in content["stages"].items():
+        if "deciding_number" in own.get("result", {}):
+            for name in ("deciding_number", "has_to_be_below"):
+                out["stages"][stage]["result"][name] = own["result"][name]
+    beside = OUTPUT.with_suffix(".tmp")
+    beside.write_bytes((json.dumps(out, indent=2, allow_nan=False) + "\n").encode())
+    beside.replace(OUTPUT)
+
+
+def allowed(content: Mapping, what: str, stage: str, code: str) -> None:
+    """Stops unless this may be run now."""
+    stages = content.get("stages", {})
+    a, own = stages.get("A", {}).get("result", {}), stages.get(stage, {})
+    result = own.get("result", {})
+    if what in ("prove", "stage") and result.get("counts"):
+        raise SystemExit(f"stage {stage} has been run")
+    if what == "stage" and result and result.get("code_sha256") == code:
+        raise SystemExit(f"stage {stage} did not count with this code")
+    if stage == "B" and not a.get("counts"):
+        raise SystemExit("stage A comes first, and has to count")
+    if what == "stage" and not (own.get("proofs", {}).get("passed") is True
+                                and own["proofs"].get("code_sha256") == code):
+        raise SystemExit(f"stage {stage} does not run before its proofs have passed with this code")
+    if what == "fixed" and not result.get("counts"):
+        raise SystemExit(f"the fixed runs of stage {stage} come after the stage")
+    if what == "fixed" and stage == "B" and (a["passes"] or not result["passes"]):
+        raise SystemExit("stage B's fixed runs are only made if stage A fails and stage B passes")
+    if what == "fixed" and "fixed" in own:
+        raise SystemExit(f"the fixed runs of stage {stage} have been made")
+    if what == "fixed" and stage == "B" and "fixed" not in stages["A"]:
+        raise SystemExit("the fixed runs of stage A come first")
+
+
+def official(lane: int) -> tuple[Path, str]:
+    """A lane's official January log, checked against january_results.json."""
+    path = OFFICIAL / f"lane{lane}_a.jsonl"
+    digest = json.loads(RESULTS.read_text())["lanes"][str(lane)]["log_sha256"]
+    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise SystemExit(f"{path.name} is not the official log")
+    return path, digest
+
+
+# The commands
+
+def prove(stage: str, name: str, lane_1: Mapping, make: Callable = january, processes: int = PROCESSES,
+          out_days: Sequence[int] = tuple(OUT_IN_THE_FORCED_RUN)) -> dict:
+    """The forced run and the same branches again one after another. Every part of it is recorded, also when it fails."""
+    settings, (reference, digest), path = hs.branches(stage), official(3), FOLDER / f"{name}_forced.jsonl"
+    try:
+        with Team(make, lane_1, processes) as team:
+            header = header_for(team.facts, "forced", stage)
+            days = carry(team, settings, path, header, forced=True)
+    except ProofFailed as failure:
+        return {"passed": False, "stopped": str(failure)}
+    same = against_the_official_log(path, reference, digest)
+    out = [d["day"] for d in days if d["records"][0]["out"]]
+    found = {"log": path.name, "starting_states_unchanged": True, "chosen_state_held_by_every_process": True,
+             "ties_on_the_last_day": True, "official_log": same,
+             "numbers_as_recorded": as_recorded(month(path, lane_1), days),
+             "setting_53_out_on_days": out, "it_should_be_out_on_days": list(out_days)}
+    if not (same["passed"] and out == list(out_days) and found["numbers_as_recorded"]):
+        return {**found, "passed": False}
+    repeated, untouched = again_in_turn(make, lane_1, settings, len(days), processes)
+    wrong = sum(a != b for a, b in zip(repeated, (r for d in days for r in d["records"])))
+    complete = len(repeated) == len(days) * len(settings)
+    return {**found, "one_after_another": {"branch_days": len(repeated), "different": wrong,
+                                              "starting_states_unchanged": untouched},
+            "passed": complete and untouched and not wrong}
+
+
+def run_stage(stage: str, name: str, lane_1: Mapping, make: Callable = january,
+              processes: int = PROCESSES) -> dict:
+    settings, path = hs.branches(stage), FOLDER / f"{name}.jsonl"
+    try:
+        with Team(make, lane_1, processes) as team:
+            days = carry(team, settings, path, header_for(team.facts, "stage", stage), forced=False)
+    except ProofFailed as failure:
+        return {"counts": False, "stopped": str(failure)}
+    env, parameters = make()
+    numbers = [d["chosen"] for d in days]
+    straight = harness.run(hs.DailySettings([settings[n - 1] for n in numbers], numbers, parameters),
+                           FOLDER / f"{name}_straight.jsonl", start=lambda: env)
+    found = month(path, lane_1)
+    proofs = {"starting_states_unchanged": True, "chosen_state_held_by_every_process": True,
+              "ties_on_the_last_day": True, "straight_through_rows_are_the_same": split(straight["path"])[1] == split(path)[1],
+              "numbers_as_recorded": as_recorded(found, days)}
+    logs = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (
+        path, path.with_suffix(".branches.jsonl"), straight["path"])}
+    if not all(proofs.values()):
+        return {"counts": False, "proofs": proofs, "log_sha256": logs}
+    lane_3 = month(official(3)[0], lane_1)
+    return {"counts": True, "proofs": proofs, "log_sha256": logs, **stage_result(found, days, lane_3["daily_cv_rmse"])}
+
+
+def one_fixed(task: tuple) -> dict:
+    """One setting for the whole month. Its record is kept beside its log, so the tree stays clean until all are made
+    and a finished one is not made again."""
+    number, settings, path, lane_1, make = task
+    beside = path.with_suffix(".record.json")
+    if beside.exists():
+        record = json.loads(beside.read_text())
+        if hashlib.sha256(path.read_bytes()).hexdigest() != record["log_sha256"]:
+            raise RuntimeError(f"{path.name} is not the log that was recorded")
+        return record
+    env, parameters = make()
+    made = harness.run(hs.FixedSetting(parameters, **settings), path, start=lambda: env)
+    record = fixed_record(number, settings, path, made["sha256"], lane_1, "this diagnostic")
+    beside.write_text(json.dumps(record, allow_nan=False))
+    return record
+
+
+def fixed_record(number: int, settings: Mapping, path: Path, digest: str, lane_1: Mapping, made_for: str) -> dict:
+    found = month(path, lane_1)
+    return {"branch": number, "settings": dict(settings), "made_for": made_for, "log": path.name, "log_sha256": digest,
+            **{k: found[k] for k in ("deciding_number", "comfort_condition_met", "worst_extra_hours",
+                                     "days_out_under_the_comfort_rule")}}
+
+
+def run_in_tuning(settings: Sequence[Mapping], lane_1: Mapping) -> list[dict]:
+    """The settings of a stage that lane 3's tuning has run already, from their logs."""
+    out = []
+    for r in json.loads(TUNING.read_text())["corrected_optimizer"]["runs"]:
+        if r["settings"] in settings:
+            path = harness.RUNS / r["log"]
+            if hashlib.sha256(path.read_bytes()).hexdigest() != r["log_sha256"]:
+                raise SystemExit(f"{path.name} is not the log that was recorded")
+            out.append(fixed_record(settings.index(r["settings"]) + 1, r["settings"], path, r["log_sha256"], lane_1,
+                                    f"tuning run {r['run']}"))
+    return out
+
+
+def fixed(stage: str, commit: str, lane_1: Mapping, content: Mapping, make: Callable = january,
+          processes: int = PROCESSES) -> dict:
+    """Every setting of the stage for the whole month, those already made included."""
+    settings = hs.branches(stage)
+    runs = run_in_tuning(settings, lane_1)
+    if stage == "B":  # stage A's settings are the first of stage B's
+        have = {r["branch"] for r in runs}
+        runs = runs + [r for r in content["stages"]["A"]["fixed"]["runs"] if r["branch"] not in have]
+    tasks = [(n, s, FOLDER / f"fixed_{n:02d}_{commit}.jsonl", lane_1, make) for n, s in enumerate(settings, 1)
+             if n not in {r["branch"] for r in runs}]
+    with SPAWN.Pool(processes, maxtasksperchild=1) as pool:
+        for r in pool.imap_unordered(one_fixed, tasks, chunksize=1):
+            runs.append(r)
+            print(f"{r['branch']:2d} {r['deciding_number']:7.3f} {r['comfort_condition_met']}", flush=True)
+    runs = sorted(runs, key=lambda r: r["branch"])
+    if [r["branch"] for r in runs] != list(range(1, len(settings) + 1)):
+        raise RuntimeError("a fixed run is missing or was made twice")
+    return kept(content, stage, "fixed", {"runs": runs, "best": best_fixed(runs)})
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("what", choices=("prove", "stage", "fixed"))
+    parser.add_argument("stage", choices=tuple(hs.STAGES))
+    args = parser.parse_args(arguments)
+    commit, clean = harness.code_state()
+    if not clean:
+        raise SystemExit("commit first")
+    content = json.loads(OUTPUT.read_text()) if OUTPUT.exists() else {}
+    code = code_hash(CODE)
+    allowed(content, args.what, args.stage, code)
+    lane_1 = hs.outside_to_date(harness.read_log(official(1)[0])["run"].indoor_c)
+    if month(official(3)[0], lane_1)["deciding_number"] != hs.LANE_3:
+        raise SystemExit("lane 3's official log does not give its recorded deciding number")
+    origin, name = {"code_commit": commit, "code_sha256": code}, f"stage_{args.stage.lower()}_{commit[:7]}"
+    if args.what == "fixed":
+        save(fixed(args.stage, commit[:7], lane_1, content))
+        return 0
+    if args.what == "prove":
+        found, good, where = prove(args.stage, name, lane_1), "passed", "proofs"
+    else:
+        found, good, where = run_stage(args.stage, name, lane_1), "counts", "result"
+    content = kept(content, args.stage, where, {**found, **origin})
+    results = {s: content["stages"].get(s, {}).get("result", {}) for s in hs.STAGES}
+    if all(r.get("counts") for r in results.values()):
+        content["lane_4_list"] = hs.lane_4_list(*(results[s]["passes"] for s in "AB"))
+    save(content)
+    print(json.dumps({k: v for k, v in found.items() if k != "days"}, indent=1), flush=True)
+    return 0 if found[good] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
