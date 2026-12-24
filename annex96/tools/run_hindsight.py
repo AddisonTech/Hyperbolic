@@ -560,7 +560,10 @@ def official(lane: int) -> tuple[Path, str]:
 
 def prove(stage: str, name: str, lane_1: Mapping, make: Callable = january, processes: int = PROCESSES,
           out_days: Sequence[int] = tuple(OUT_IN_THE_FORCED_RUN)) -> dict:
-    """The forced run and the same branches again one after another. Every part of it is recorded, also when it fails."""
+    """The forced run, then the same branches again one after another. It stops at the first proof that fails.
+
+    If that is one of the checks made during the forced run, only its reason is recorded. If it is one of the checks on
+    the finished forced run, all of those are recorded, and the branches are not run again."""
     settings, (reference, digest), path = hs.branches(stage), official(3), FOLDER / f"{name}_forced.jsonl"
     tuned_days = day_1_in_tuning(stage, settings)
     try:
