@@ -13,8 +13,8 @@ prove  The forced run: lane 3's own setting is chosen every day while every othe
        lane 3 from hour 0 and are handed nothing.
 stage  Only after its proofs have passed with the code as it is now. Afterwards the chosen settings are run once from
        start to finish through the unchanged harness, and the rows have to be the same.
-fixed  The stage's other settings, each for the whole month. For reference only. For stage B only if stage A fails and
-       stage B passes.
+fixed  The stage's other settings, each for the whole month and with the stage's code. For reference only. For stage B
+       only if stage A fails and stage B passes. One that was made earlier is worked out again from its log.
 
 Each command needs a clean tree, and its record has to be committed before the next one. Logs go to annex96_runs in the
 home folder, under hindsight, with the commit in their names. Nothing is ever overwritten: a run that was broken off
@@ -30,10 +30,12 @@ from __future__ import annotations
 
 import argparse
 import collections
+import functools
 import hashlib
 import json
 import multiprocessing
 import platform
+import subprocess
 import sys
 import time
 import traceback
@@ -49,7 +51,7 @@ import hindsight as hs  # noqa: E402
 import runner  # noqa: E402
 import scorer  # noqa: E402
 from fingerprint import random_states  # noqa: E402
-from lane3 import FROZEN  # noqa: E402
+from lane3 import FROZEN, Lane3  # noqa: E402
 from lane5 import code_hash  # noqa: E402
 
 OUTPUT = HERE / "january_hindsight.json"
@@ -58,6 +60,7 @@ OFFICIAL, FOLDER = harness.RUNS / "part2", harness.RUNS / "hindsight"
 CODE = ("harness.py", "hindsight.py", "lane3.py", "lane3_parameters.json", "mpc.py", "runner.py", "scorer.py",
         "tools/fingerprint.py", "tools/run_hindsight.py")
 PROCESSES = 7
+OWN_RUN = "this diagnostic"
 SPAWN = multiprocessing.get_context("spawn")
 OUT_IN_THE_FORCED_RUN = [22, 23]  # lane 3's own path under the comfort rule to date, from its official log
 MAY_DIFFER = {"lane", "run", "official", "code_commit", "clean_tree", "settings"}  # of a log's first line
@@ -70,6 +73,18 @@ class ProofFailed(Exception):
 def january():
     """The simulator on the January copies, and lane 3's own parameters."""
     return runner.start(), None
+
+
+@functools.lru_cache(maxsize=None)
+def code_at(commit: str) -> str | None:
+    """The code's hash as it was at a commit. None if one of the files was not there yet."""
+    digest = hashlib.sha256()
+    for name in CODE:
+        shown = subprocess.run(["git", "-C", str(HERE), "show", f"{commit}:./{name}"], capture_output=True)
+        if shown.returncode:
+            return None
+        digest.update(shown.stdout.replace(b"\r\n", b"\n"))
+    return digest.hexdigest()
 
 
 # The processes
@@ -387,6 +402,8 @@ def allowed(content: Mapping, what: str, stage: str, code: str) -> None:
         raise SystemExit(f"stage {stage} does not run before its proofs have passed with this code")
     if what == "fixed" and not result.get("counts"):
         raise SystemExit(f"the fixed runs of stage {stage} come after the stage")
+    if what == "fixed" and result.get("code_sha256") != code:
+        raise SystemExit(f"stage {stage} was run with other code. Its fixed runs have to use the same")
     if what == "fixed" and stage == "B" and (a["passes"] or not result["passes"]):
         raise SystemExit("stage B's fixed runs are only made if stage A fails and stage B passes")
     if what == "fixed" and "fixed" in own:
@@ -458,24 +475,43 @@ def run_stage(stage: str, name: str, lane_1: Mapping, make: Callable = january,
 
 def one_fixed(task: tuple) -> dict:
     """One setting for the whole month. Its record is kept beside its log, so the tree stays clean until all are made
-    and a finished one is not made again."""
+    and a finished one is not made again. Such a record only says which log it was: the numbers come from the log."""
     number, settings, path, lane_1, make = task
     beside = path.with_suffix(".record.json")
     if beside.exists():
-        record = json.loads(beside.read_text())
-        if hashlib.sha256(path.read_bytes()).hexdigest() != record["log_sha256"]:
-            raise RuntimeError(f"{path.name} is not the log that was recorded")
-        return record
+        return checked_again(json.loads(beside.read_text()), number, settings, path, lane_1)
     env, parameters = make()
-    made = harness.run(hs.FixedSetting(parameters, **settings), path, start=lambda: env)
-    record = fixed_record(number, settings, path, made["sha256"], lane_1, "this diagnostic")
+    harness.run(hs.FixedSetting(parameters, **settings), path, run_number=number, start=lambda: env)
+    record = fixed_record(number, settings, path, lane_1)
     beside.write_text(json.dumps(record, allow_nan=False))
     return record
 
 
-def fixed_record(number: int, settings: Mapping, path: Path, digest: str, lane_1: Mapping, made_for: str) -> dict:
+def checked_again(record: Mapping, number: int, settings: Mapping, path: Path, lane_1: Mapping) -> dict:
+    """The record of a fixed run made earlier, worked out again from its log. Stops if the two differ in anything."""
+    if hashlib.sha256(path.read_bytes()).hexdigest() != record["log_sha256"]:
+        raise RuntimeError(f"{path.name} is not the log that was recorded")
+    found = fixed_record(number, settings, path, lane_1)
+    differ = sorted(k for k in {*found, *record} if k not in found or k not in record or found[k] != record[k])
+    if differ:
+        raise RuntimeError(f"{path.name}: the record does not match the log in {', '.join(differ)}")
+    return found
+
+
+def fixed_record(number: int, settings: Mapping, path: Path, lane_1: Mapping, tuning_run: int | None = None) -> dict:
+    """What is recorded of a whole month with one setting, from its log alone. The log has to be of that setting. One
+    made here also has the branch number in its first line."""
+    header = json.loads(split(path)[0])
+    own = {"lane": hs.FixedSetting.lane, "run": number} if tuning_run is None else {"lane": Lane3.lane}
+    expected = {**own, "settings": {**settings, "batteries_only": False}, "clean_tree": True}
+    wrong = [k for k, v in expected.items() if header.get(k) != v]
+    if wrong:
+        raise RuntimeError(f"{path.name} is not a log of branch {number}: {', '.join(wrong)}")
     found = month(path, lane_1)
-    return {"branch": number, "settings": dict(settings), "made_for": made_for, "log": path.name, "log_sha256": digest,
+    return {"branch": number, "settings": dict(settings),
+            "made_for": OWN_RUN if tuning_run is None else f"tuning run {tuning_run}", "log": path.name,
+            "log_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "code_commit": header["code_commit"],
+            "code_sha256": code_at(header["code_commit"]),
             **{k: found[k] for k in ("deciding_number", "comfort_condition_met", "worst_extra_hours",
                                      "days_out_under_the_comfort_rule")}}
 
@@ -488,19 +524,24 @@ def run_in_tuning(settings: Sequence[Mapping], lane_1: Mapping) -> list[dict]:
             path = harness.RUNS / r["log"]
             if hashlib.sha256(path.read_bytes()).hexdigest() != r["log_sha256"]:
                 raise SystemExit(f"{path.name} is not the log that was recorded")
-            out.append(fixed_record(settings.index(r["settings"]) + 1, r["settings"], path, r["log_sha256"], lane_1,
-                                    f"tuning run {r['run']}"))
+            out.append(fixed_record(settings.index(r["settings"]) + 1, r["settings"], path, lane_1, r["run"]))
     return out
 
 
-def fixed(stage: str, commit: str, lane_1: Mapping, content: Mapping, make: Callable = january,
+def fixed(stage: str, commit: str, code: str, lane_1: Mapping, content: Mapping, make: Callable = january,
           processes: int = PROCESSES) -> dict:
-    """Every setting of the stage for the whole month, those already made included."""
+    """Every setting of the stage for the whole month, those already made included. The ones made here have to be made
+    with `code`, the stage's own."""
     settings = hs.branches(stage)
     runs = run_in_tuning(settings, lane_1)
     if stage == "B":  # stage A's settings are the first of stage B's
-        have = {r["branch"] for r in runs}
-        runs = runs + [r for r in content["stages"]["A"]["fixed"]["runs"] if r["branch"] not in have]
+        tuned = {r["branch"]: r for r in runs}
+        for r in content["stages"]["A"]["fixed"]["runs"]:
+            number = r["branch"]
+            if number not in tuned:
+                runs.append(checked_again(r, number, settings[number - 1], FOLDER / r["log"], lane_1))
+            elif r != tuned[number]:
+                raise RuntimeError(f"branch {number}: stage A's record does not match the tuning log")
     tasks = [(n, s, FOLDER / f"fixed_{n:02d}_{commit}.jsonl", lane_1, make) for n, s in enumerate(settings, 1)
              if n not in {r["branch"] for r in runs}]
     with SPAWN.Pool(processes, maxtasksperchild=1) as pool:
@@ -510,6 +551,9 @@ def fixed(stage: str, commit: str, lane_1: Mapping, content: Mapping, make: Call
     runs = sorted(runs, key=lambda r: r["branch"])
     if [r["branch"] for r in runs] != list(range(1, len(settings) + 1)):
         raise RuntimeError("a fixed run is missing or was made twice")
+    other = [r["branch"] for r in runs if r["made_for"] == OWN_RUN and r["code_sha256"] != code]
+    if other:
+        raise RuntimeError(f"fixed runs made with other code than the stage: {other}")
     return kept(content, stage, "fixed", {"runs": runs, "best": best_fixed(runs)})
 
 
@@ -529,7 +573,7 @@ def main(arguments: list[str] | None = None) -> int:
         raise SystemExit("lane 3's official log does not give its recorded deciding number")
     origin, name = {"code_commit": commit, "code_sha256": code}, f"stage_{args.stage.lower()}_{commit[:7]}"
     if args.what == "fixed":
-        save(fixed(args.stage, commit[:7], lane_1, content))
+        save(fixed(args.stage, commit[:7], code, lane_1, content))
         return 0
     if args.what == "prove":
         found, good, where = prove(args.stage, name, lane_1), "passed", "proofs"

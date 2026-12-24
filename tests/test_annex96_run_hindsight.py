@@ -167,8 +167,9 @@ def test_an_error_in_a_process_ends_the_run_with_its_reason():
 
 # The order of things
 
-def done(counts=True, passes=False):
-    return {"proofs": {"passed": True, "code_sha256": "c"}, "result": {"counts": counts, "passes": passes}}
+def done(counts=True, passes=False, code="c"):
+    return {"proofs": {"passed": True, "code_sha256": code},
+            "result": {"counts": counts, "passes": passes, "code_sha256": code}}
 
 
 @pytest.mark.parametrize("stages, what, stage, reason", [
@@ -180,6 +181,7 @@ def done(counts=True, passes=False):
     ({"A": {**done(), "result": {"counts": False, "code_sha256": "c"}}}, "stage", "A", "did not count with this code"),
     ({"A": {**done(), "fixed": {}}}, "fixed", "A", "have been made"),
     ({"A": done(), "B": done(passes=True)}, "fixed", "B", "of stage A come first"),
+    ({"A": done(code="old")}, "fixed", "A", "was run with other code"),
     ({"A": {}}, "fixed", "A", "come after the stage"), ({"A": done(), "B": done()}, "fixed", "B", "only made if"),
     ({"A": done(passes=True), "B": done(passes=True)}, "fixed", "B", "only made if")])
 def test_what_may_not_be_run_yet(stages, what, stage, reason):
@@ -245,19 +247,42 @@ def test_the_settings_run_in_tuning_are_the_ones_written_down():
 def test_a_fixed_run_goes_through_the_harness_and_cannot_pass_for_lane_3(tmp_path, monkeypatch):
     for name in ("installed_packages", "code_state", "build_thermostat"):
         monkeypatch.setattr(harness, name, getattr(harness, name))
+    monkeypatch.setattr(tool, "code_at", lambda commit: f"code of {commit}")
     out = tool.one_fixed((4, SIX[3], tmp_path / "f.jsonl", LANE_1, made_up.make))
+    assert out["code_commit"] == "0" * 40 and out["code_sha256"] == "code of " + "0" * 40
     header = harness.read_log(tmp_path / "f.jsonl")["header"]
     assert header["lane"] == "diagnostic_fixed_setting" and out["branch"] == 4 and out["settings"] == SIX[3]
     assert {k: header["settings"][k] for k in SIX[3]} == SIX[3]
     task = (4, SIX[3], tmp_path / "f.jsonl", LANE_1, lambda: pytest.fail("it was made again"))
     assert tool.one_fixed(task) == out
-    (tmp_path / "f.jsonl").write_text("another log")
+    beside, log = tmp_path / "f.record.json", tmp_path / "f.jsonl"
+    hair = float(np.nextafter(out["deciding_number"], 0))
+    for changes, reason in (({"deciding_number": hair}, "in deciding_number$"), ({"branch": 5}, "in branch$"),
+                            ({"settings": SIX[4]}, "in settings$"), ({"code_sha256": "x"}, "in code_sha256$"),
+                            ({"log_sha256": "0" * 64}, "not the log that was recorded")):
+        beside.write_text(json.dumps({**out, **changes}))
+        with pytest.raises(RuntimeError, match=reason):
+            tool.one_fixed(task)
+    beside.write_text(json.dumps(out))
+    with pytest.raises(RuntimeError, match="not a log of branch 5: run, settings"):  # the log's own first line
+        tool.one_fixed((5, SIX[4], *task[2:]))
+    log.write_text(log.read_text() + " ")
     with pytest.raises(RuntimeError, match="not the log that was recorded"):
         tool.one_fixed(task)
 
 
-def made(number):
-    return {"branch": number, "deciding_number": 12.0 - number, "comfort_condition_met": number < 5,
+def test_the_code_hash_at_a_commit_is_the_one_of_its_files():
+    head = tool.subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+    if not head:
+        pytest.skip("not a git repository")
+    shown = [tool.subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:annex96/{name}"], capture_output=True).stdout
+             for name in tool.CODE]
+    assert tool.code_at(head.strip()) == hashlib.sha256(b"".join(shown).replace(b"\r\n", b"\n")).hexdigest()
+    assert tool.code_at("0" * 40) is None
+
+
+def made(number, code="c"):
+    return {"branch": number, "made_for": tool.OWN_RUN, "code_sha256": code, "log": f"{number}.jsonl", "deciding_number": 12.0 - number, "comfort_condition_met": number < 5,
             "days_out_under_the_comfort_rule": []}
 
 
@@ -269,13 +294,21 @@ def test_every_setting_has_one_fixed_run_and_the_ones_already_made_are_not_repea
         def imap_unordered(self, f, tasks, chunksize): return iter([made(t[0]) for t in tasks[::-1]])
 
     monkeypatch.setattr(tool.SPAWN, "Pool", Pool)
+    again = []
+    monkeypatch.setattr(tool, "checked_again", lambda record, number, *a: again.append(number) or record)
     monkeypatch.setattr(tool, "run_in_tuning", lambda settings, lane_1: [made(1), made(14)])
-    content = tool.fixed("A", "abc", LANE_1, {"stages": {"A": done()}})
+    content = tool.fixed("A", "abc", "c", LANE_1, {"stages": {"A": done()}})
     own = content["stages"]["A"]["fixed"]
     assert [r["branch"] for r in own["runs"]] == list(range(1, 28)) and own["best"]["by_the_monthly_condition"] == 4
     content["stages"]["B"] = done(passes=True)
-    both = tool.fixed("B", "abc", LANE_1, content)["stages"]["B"]["fixed"]["runs"]
+    both = tool.fixed("B", "abc", "c", LANE_1, content)["stages"]["B"]["fixed"]["runs"]
     assert [r["branch"] for r in both] == list(range(1, 82))
+    assert again == [n for n in range(2, 28) if n != 14]  # every reused one, and the tuning runs from their own logs
+    with pytest.raises(RuntimeError, match="made with other code than the stage"):
+        tool.fixed("A", "abc", "new", LANE_1, {"stages": {"A": done()}})
+    content["stages"]["A"]["fixed"]["runs"][0]["deciding_number"] += 1e-12
+    with pytest.raises(RuntimeError, match="branch 1: stage A's record does not match the tuning log"):
+        tool.fixed("B", "abc", "c", LANE_1, content)
 
 
 def test_two_fixed_runs_a_hair_apart_keep_their_order_through_the_record(tmp_path, monkeypatch):
