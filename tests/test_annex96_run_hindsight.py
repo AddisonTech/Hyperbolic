@@ -127,6 +127,31 @@ def test_without_the_seed_two_builds_differ_and_the_start_check_fails(same_gener
     assert not any(p.is_alive() for p in team.processes)
 
 
+DRAWN = [f"simulator.buildings[{n}].unused_tank.{what}" for n in (0, 1) for what in ("random_seed", "efficiency")]
+
+
+@pytest.mark.parametrize("command, good", [("prove", "passed"), ("run_stage", "counts")])
+def test_a_failed_start_check_records_the_facts_and_every_place_that_differ(same_generator, monkeypatch, command, good):
+    monkeypatch.setattr(tool, "official", lambda lane: (None, None))
+    monkeypatch.setattr(tool, "day_1_in_tuning", lambda *a: {})
+    found = getattr(tool, command)("A", "x", LANE_1, made_up.make_unseeded, 2)
+    assert found == {good: False, "stopped": "the processes do not start from the same state",
+                     "facts_that_differ": ["fingerprint"], "places_that_differ": DRAWN,
+                     "places_in_the_same_order": True}
+    assert json.loads(json.dumps(found)) == found
+
+
+def test_every_fact_and_place_that_is_not_the_same_everywhere_is_named():
+    facts, places = {"steps": 1, "homes": ["a"]}, {"x": "1", "y": "2"}
+    same = {"facts_that_differ": [], "places_that_differ": [], "places_in_the_same_order": True}
+    assert tool.start_differences([facts] * 3, [places] * 3) == same
+    assert tool.start_differences([facts, facts, {**facts, "steps": 2}], [places, places, {**places, "z": "3"}]) == {
+        "facts_that_differ": ["steps"], "places_that_differ": ["z"], "places_in_the_same_order": False}
+    assert tool.start_differences([facts] * 2, [places, {"y": "2", "x": "1"}]) == {
+        **same, "places_in_the_same_order": False}
+    assert tool.start_differences([facts] * 2, [places, {"x": "1"}])["places_that_differ"] == ["y"]
+
+
 def test_with_the_seed_two_builds_are_the_same_and_the_start_check_passes(same_generator):
     one, other = (hs.begin(*made_up.make_by_january()) for _ in range(2))
     assert one.fingerprint() == other.fingerprint()

@@ -78,7 +78,11 @@ MAY_DIFFER = {"lane", "run", "official", "code_commit", "clean_tree", "settings"
 
 
 class ProofFailed(Exception):
-    """The stage does not count, and work stops."""
+    """The stage does not count, and work stops. `details` go into the record with the reason."""
+
+    def __init__(self, reason: str, **details):
+        super().__init__(reason)
+        self.details = details
 
 
 def january():
@@ -122,6 +126,9 @@ class Worker:
         return {"steps": controller.steps, "homes": list(controller.homes), "equipment": controller.planner.equipment,
                 "home_columns": hs.home_columns(env), "fingerprint": self.start[0]}
 
+    def places(self) -> dict[str, str]:
+        return self.state.places()
+
     def branch(self, day: int, number: int, settings: Mapping[str, float]) -> dict:
         began = time.perf_counter()
         state = self.state.copied()
@@ -155,6 +162,16 @@ def serve(pipe, make, lane_1) -> None:
         pipe.send((False, traceback.format_exc()))
 
 
+def start_differences(facts: Sequence[Mapping], places: Sequence[Mapping]) -> dict:
+    """Which facts, and which places in the state, are not the same in every process. All of them are given."""
+    def differ(among):
+        names = dict.fromkeys(name for one in among for name in one)
+        return [n for n in names if any(n not in one or one[n] != among[0].get(n) for one in among)]
+
+    return {"facts_that_differ": differ(facts), "places_that_differ": differ(places),
+            "places_in_the_same_order": all(list(p) == list(places[0]) for p in places)}
+
+
 class Team:
     """The processes. Which one runs a branch depends on which is free, and nothing in a result depends on that."""
 
@@ -171,12 +188,12 @@ class Team:
     def __enter__(self) -> "Team":
         try:
             facts = [self.answer(p) for p in self.pipes]
+            if any(f != facts[0] for f in facts):
+                raise ProofFailed("the processes do not start from the same state",
+                                  **start_differences(facts, self.everyone("places")))
         except BaseException:
             self.__exit__()
             raise
-        if any(f != facts[0] for f in facts):
-            self.__exit__()
-            raise ProofFailed("the processes do not start from the same state")
         self.facts = facts[0]
         return self
 
@@ -588,7 +605,7 @@ def prove(stage: str, name: str, lane_1: Mapping, make: Callable = january, proc
             header = header_for(team.facts, "forced", stage)
             days = carry(team, settings, path, header, True, tuned_days)
     except ProofFailed as failure:
-        return {"passed": False, "stopped": str(failure)}
+        return {"passed": False, "stopped": str(failure), **failure.details}
     same = against_the_official_log(path, reference, digest)
     out = [d["day"] for d in days if d["records"][0]["out"]]
     found = {"log": path.name, "day_1_the_same_as_in_tuning_runs": sorted(run for run, _ in tuned_days.values()),
@@ -614,7 +631,7 @@ def run_stage(stage: str, name: str, lane_1: Mapping, make: Callable = january,
         with Team(make, lane_1, processes) as team:
             days = carry(team, settings, path, header_for(team.facts, "stage", stage), False, tuned_days)
     except ProofFailed as failure:
-        return {"counts": False, "stopped": str(failure)}
+        return {"counts": False, "stopped": str(failure), **failure.details}
     env, parameters = make()
     numbers = [d["chosen"] for d in days]
     straight = harness.run(hs.DailySettings([settings[n - 1] for n in numbers], numbers, parameters),

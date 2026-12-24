@@ -162,9 +162,10 @@ def test_a_branch_on_a_copy_leaves_the_state_alone_and_shares_nothing_with_it():
     lambda s: s.env.buildings[0].dynamics._hidden_state[0].add_(1e-6)])
 def test_the_fingerprint_covers_everything_that_carries_over(change, a_day_in):
     state = a_day_in.copied()
-    before = state.fingerprint()
+    before, places = state.fingerprint(), state.places()
     change(state)
     assert state.fingerprint() != before == a_day_in.fingerprint()
+    assert places == a_day_in.places() and state.places() != places  # and it can be said where
 
 
 @pytest.fixture(scope="module")
@@ -186,6 +187,16 @@ def test_only_random_ids_are_left_out_of_the_fingerprint():
     assert hs.fingerprint_without_ids(known) == hs.fingerprint_without_ids({**known, "uid": "b"})
     assert hs.fingerprint_without_ids(known) != hs.fingerprint_without_ids({**known, "x": [1, np.arange(1, 4)]})
     assert hs.fingerprint_without_ids(known["x"]) == fp.fingerprint(known["x"])  # the same hash where there are no IDs
+
+
+def test_the_places_are_exactly_what_the_fingerprint_covers(a_day_in):
+    left_out = [p for p, v, _ in fp.walk(*a_day_in.parts()) if p[-1] in hs.RANDOM_IDS and isinstance(v, fp.PLAIN)]
+    assert len(left_out) == 5  # the thermostat's, and each home's own and in the metadata
+    assert len(a_day_in.places()) == sum(1 for _ in fp.walk(*a_day_in.parts())) - len(left_out)  # so none hides another
+    one, two = [1.0], [1.0]
+    shared, apart = hs.places_without_ids(x=[one, one]), hs.places_without_ids(x=[one, two])
+    assert [p for p in shared if shared[p] != apart.get(p)] == ["x[1]"] and shared["x[1]"] == "the same as x[0]"
+    assert list(hs.places_without_ids(x={"a": 1, 5: {"uid": 2, "b": 3}})) == ["x", "x['a']", "x[5]", "x[5]['b']"]
 
 
 def test_a_state_that_follows_a_day_is_the_state_the_day_ended_in():

@@ -31,7 +31,7 @@ sys.path[:0] = [p for p in (str(HERE), str(HERE / "tools")) if p not in sys.path
 import harness  # noqa: E402
 import numpy as np  # noqa: E402
 import scorer  # noqa: E402
-from fingerprint import BY_NAME, PLAIN, is_tensor, walk  # noqa: E402
+from fingerprint import BY_NAME, PLAIN, fingerprint, is_tensor, walk  # noqa: E402
 from harness import BATTERY, HEATING, HOUR_COLUMNS, day_of  # noqa: E402
 from lane3 import FROZEN, Lane3  # noqa: E402
 from mpc import SETTINGS  # noqa: E402
@@ -125,6 +125,26 @@ def fingerprint_without_ids(*roots) -> str:
     return digest.hexdigest()
 
 
+def places_without_ids(**roots) -> dict[str, str]:
+    """What fingerprint_without_ids() hashes, by where it is, so that two states that differ can be compared place by
+    place. The same random IDs are left out and nothing else."""
+    out, met = {}, []  # met: where each thing that can be met again was first
+    for path, value, before in walk(*roots.values()):
+        if path[-1] in RANDOM_IDS and isinstance(value, PLAIN):
+            continue
+        place = list(roots)[path[0]] + "".join(
+            f".{p}" if isinstance(p, str) and p.isidentifier() else f"[{p}]" for p in path[1:])
+        by_value = isinstance(value, PLAIN) or isinstance(value, BY_NAME)
+        if before is not None:
+            out[place] = f"the same as {met[before]}"
+            continue
+        if not by_value:
+            met.append(place)
+        out[place] = (fingerprint(value) if by_value or isinstance(value, np.ndarray) or is_tensor(value)
+                      else type(value).__qualname__)
+    return out
+
+
 @dataclass
 class State:
     """Everything a day starts from. The thermostat holds a reference to the simulator, so they are copied as one."""
@@ -144,6 +164,10 @@ class State:
 
     def fingerprint(self) -> str:
         return fingerprint_without_ids(*self.parts())
+
+    def places(self) -> dict[str, str]:
+        return places_without_ids(simulator=self.env, thermostat=self.thermostat, controller=self.controller,
+                                  shown=self.raw)
 
 
 def begin(env, parameters: Mapping | None = None) -> State:
