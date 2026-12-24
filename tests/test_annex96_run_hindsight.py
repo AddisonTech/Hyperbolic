@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -247,7 +248,20 @@ def test_every_setting_has_one_fixed_run_and_the_ones_already_made_are_not_repea
     assert [r["branch"] for r in both] == list(range(1, 82))
 
 
-def test_the_record_keeps_what_it_replaces_and_does_not_round_what_a_pass_is_read_from(tmp_path, monkeypatch):
+def test_two_fixed_runs_a_hair_apart_keep_their_order_through_the_record(tmp_path, monkeypatch):
+    monkeypatch.setattr(tool, "OUTPUT", tmp_path / "out.json")
+    lower = 11.123456789012345
+    higher = float(np.nextafter(lower, 12))
+    runs = [{"branch": n, "deciding_number": number, "comfort_condition_met": True,
+             "days_out_under_the_comfort_rule": []} for n, number in ((1, higher), (2, lower), (3, higher))]
+    assert round(lower, 6) == round(higher, 6)  # rounded, branch 1 would win the tie
+    tool.save({"stages": {"A": {"fixed": {"runs": runs}}}})
+    read = json.loads((tmp_path / "out.json").read_text())["stages"]["A"]["fixed"]["runs"]
+    assert read == runs
+    assert tool.best_fixed(read) == {"by_the_monthly_condition": 2, "never_out_to_date": 2}
+
+
+def test_the_record_keeps_what_it_replaces_and_rounds_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(tool, "OUTPUT", tmp_path / "out.json")
     first = tool.kept({}, "A", "proofs", {"passed": False})
     before = copy.deepcopy(first)
@@ -257,4 +271,4 @@ def test_the_record_keeps_what_it_replaces_and_does_not_round_what_a_pass_is_rea
     tool.save(tool.kept(second, "A", "result", {"deciding_number": number, "has_to_be_below": hs.PASS_BELOW,
                                                 "change_in_percent": 1 / 3}))
     result = json.loads((tmp_path / "out.json").read_text())["stages"]["A"]["result"]
-    assert result == {"deciding_number": number, "has_to_be_below": hs.PASS_BELOW, "change_in_percent": 0.333333}
+    assert result == {"deciding_number": number, "has_to_be_below": hs.PASS_BELOW, "change_in_percent": 1 / 3}

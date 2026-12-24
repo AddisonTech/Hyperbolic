@@ -49,7 +49,6 @@ import hindsight as hs  # noqa: E402
 import runner  # noqa: E402
 import scorer  # noqa: E402
 from fingerprint import random_states  # noqa: E402
-from january_checks import rounded  # noqa: E402
 from lane3 import FROZEN  # noqa: E402
 from lane5 import code_hash  # noqa: E402
 
@@ -349,14 +348,10 @@ def kept(content: Mapping, stage: str, what: str, value: Mapping) -> dict:
 
 
 def save(content: Mapping) -> None:
-    """Written beside the file and moved over it. The numbers a pass is read from are not rounded."""
-    out = rounded(content)
-    for stage, own in content["stages"].items():
-        if "deciding_number" in own.get("result", {}):
-            for name in ("deciding_number", "has_to_be_below"):
-                out["stages"][stage]["result"][name] = own["result"][name]
+    """Written beside the file and moved over it. Nothing in it is rounded, since later commands compare what they read
+    from it. Numbers are rounded only where they are printed."""
     beside = OUTPUT.with_suffix(".tmp")
-    beside.write_bytes((json.dumps(out, indent=2, allow_nan=False) + "\n").encode())
+    beside.write_bytes((json.dumps(content, indent=2, allow_nan=False) + "\n").encode())
     beside.replace(OUTPUT)
 
 
