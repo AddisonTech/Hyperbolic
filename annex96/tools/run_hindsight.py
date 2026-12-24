@@ -8,7 +8,8 @@ numbers only.
     python annex96/tools/run_hindsight.py stage B
     python annex96/tools/run_hindsight.py fixed B
 
-prove  The forced run: lane 3's own setting is chosen every day while every other branch is run and thrown away. Its rows
+prove  Day 1 of every setting that tuning has run has to be day 1 of its tuning log. The stage checks this too.
+       The forced run: lane 3's own setting is chosen every day while every other branch is run and thrown away. Its rows
        have to be those of lane 3's official log. Then the same branches again one after another, in processes that carry
        lane 3 from hour 0 and are handed nothing.
 stage  Only after its proofs have passed with the code as it is now. Afterwards the chosen settings are run once from
@@ -71,6 +72,7 @@ PROCESSES = 7
 OWN_RUN = "this diagnostic"
 SPAWN = multiprocessing.get_context("spawn")
 OUT_IN_THE_FORCED_RUN = [22, 23]  # lane 3's own path under the comfort rule to date, from its official log
+TUNED = {"A": [22, 53], "B": [21, 22, 23, 44, 53]}  # the tuning runs with a setting of the stage
 MAY_DIFFER = {"lane", "run", "official", "code_commit", "clean_tree", "settings"}  # of a log's first line
 
 
@@ -234,8 +236,10 @@ def not_as_expected(records: Sequence[Mapping], day: int, settings: Sequence[Map
     return ", ".join(f"{what} {numbers}" for what, numbers in wrong.items() if numbers) or None
 
 
-def carry(team: Team, settings: Sequence[Mapping], path: Path, header: Mapping, forced: bool) -> list[dict]:
+def carry(team: Team, settings: Sequence[Mapping], path: Path, header: Mapping, forced: bool,
+          tuned_days: Mapping = {}) -> list[dict]:
     """Every day's branches, the choice, and the chosen state carried on. Returns each day's records and choice.
+    `tuned_days`: day 1 of the branches that tuning has run, from day_1_in_tuning().
 
     Three files: the carried run's log, every branch's record, and the seconds, which differ from run to run.
     """
@@ -257,6 +261,9 @@ def carry(team: Team, settings: Sequence[Mapping], path: Path, header: Mapping, 
                 raise ProofFailed(f"day {day}: branches {wrong}")
             if not all(team.everyone("unchanged")):
                 raise ProofFailed(f"day {day}: the starting state or the random states changed")
+            wrong = day_1_differences(played, tuned_days, header) if day == 1 else []
+            if wrong:
+                raise ProofFailed(f"day 1: {', '.join(wrong)}")
             by_rule, all_out = hs.choose(records)
             number = 1 if forced else by_rule
             if day == last and not hs.ties_without_tomorrow(settings, records):
@@ -296,6 +303,54 @@ def again_in_turn(make, lane_1, settings, days: int, processes: int = PROCESSES)
         parts = pool.map(one_after_another, tasks, chunksize=1)
     return sorted((r for records, _ in parts for r in records),
                   key=lambda r: (r["day"], r["branch"])), all(same for _, same in parts)
+
+
+# Day 1 against tuning
+
+def in_tuning(settings: Sequence[Mapping]) -> list[tuple[int, int, Path]]:
+    """The settings that lane 3's tuning has run: branch, tuning run and log. The log's hash and first line are
+    checked."""
+    out = []
+    for r in json.loads(TUNING.read_text())["corrected_optimizer"]["runs"]:
+        if r["settings"] in settings:
+            number, path = settings.index(r["settings"]) + 1, harness.RUNS / r["log"]
+            if hashlib.sha256(path.read_bytes()).hexdigest() != r["log_sha256"]:
+                raise SystemExit(f"{path.name} is not the log that was recorded")
+            log_of(path, number, r["settings"], r["run"])
+            out.append((number, r["run"], path))
+    return out
+
+
+def first_day(path: Path) -> dict:
+    """A log's day 1: the rows of the first 23 decisions as they are, and what was measured in hour 24. The action sent
+    in hour 24 belongs to day 2 and is left out."""
+    first, rows = split(path)
+    header, lines = json.loads(first), rows.splitlines(keepends=True)
+    homes = len(header["homes"])
+    block, before = homes + 1, (homes + 1) * (scorer.HOURS - 1)
+    columns = [header["home_columns"]] * homes + [header["hour_columns"]]
+    return {"columns": [header["home_columns"], header["hour_columns"]], "rows": b"".join(lines[:before]).decode(),
+            "hour_24": [{c: v for c, v in zip(names, json.loads(line)) if c not in hs.DECIDED + harness.EVENT_COLUMNS}
+                        for names, line in zip(columns, lines[before:before + block])]}
+
+
+def day_1_in_tuning(stage: str, settings: Sequence[Mapping]) -> dict[int, tuple[int, dict]]:
+    """By branch: the tuning run with its setting, and that run's day 1."""
+    found = in_tuning(settings)
+    if sorted(run for _, run, _ in found) != TUNED[stage]:
+        raise SystemExit(f"stage {stage} should share its settings with tuning runs {TUNED[stage]}")
+    return {number: (run, first_day(path)) for number, run, path in found}
+
+
+def day_1_differences(played: Sequence[Mapping], tuned_days: Mapping, header: Mapping) -> list[str]:
+    """Where a branch's day 1 is not exactly that of the tuning run with its setting."""
+    wrong = []
+    for number, (run, day) in tuned_days.items():
+        own = played[number - 1]
+        same = {"the columns": [header["home_columns"], header["hour_columns"]] == day["columns"],
+                "the first 23 decisions": own["rows"] == day["rows"], "hour 24": own["hour_24"] == day["hour_24"]}
+        wrong += [f"branch {number} differs from tuning run {run} in {what}" for what, fine in same.items() if not fine]
+    return wrong
 
 
 # What is compared
@@ -507,15 +562,17 @@ def prove(stage: str, name: str, lane_1: Mapping, make: Callable = january, proc
           out_days: Sequence[int] = tuple(OUT_IN_THE_FORCED_RUN)) -> dict:
     """The forced run and the same branches again one after another. Every part of it is recorded, also when it fails."""
     settings, (reference, digest), path = hs.branches(stage), official(3), FOLDER / f"{name}_forced.jsonl"
+    tuned_days = day_1_in_tuning(stage, settings)
     try:
         with Team(make, lane_1, processes) as team:
             header = header_for(team.facts, "forced", stage)
-            days = carry(team, settings, path, header, forced=True)
+            days = carry(team, settings, path, header, True, tuned_days)
     except ProofFailed as failure:
         return {"passed": False, "stopped": str(failure)}
     same = against_the_official_log(path, reference, digest)
     out = [d["day"] for d in days if d["records"][0]["out"]]
-    found = {"log": path.name, "starting_states_unchanged": True, "chosen_state_held_by_every_process": True,
+    found = {"log": path.name, "day_1_the_same_as_in_tuning_runs": sorted(run for run, _ in tuned_days.values()),
+             "starting_states_unchanged": True, "chosen_state_held_by_every_process": True,
              "ties_on_the_last_day": True, "official_log": same,
              "numbers_as_recorded": as_recorded(month(path, lane_1), days),
              "setting_53_out_on_days": out, "it_should_be_out_on_days": list(out_days)}
@@ -532,9 +589,10 @@ def prove(stage: str, name: str, lane_1: Mapping, make: Callable = january, proc
 def run_stage(stage: str, name: str, lane_1: Mapping, make: Callable = january,
               processes: int = PROCESSES) -> dict:
     settings, path = hs.branches(stage), FOLDER / f"{name}.jsonl"
+    tuned_days = day_1_in_tuning(stage, settings)
     try:
         with Team(make, lane_1, processes) as team:
-            days = carry(team, settings, path, header_for(team.facts, "stage", stage), forced=False)
+            days = carry(team, settings, path, header_for(team.facts, "stage", stage), False, tuned_days)
     except ProofFailed as failure:
         return {"counts": False, "stopped": str(failure)}
     env, parameters = make()
@@ -544,7 +602,7 @@ def run_stage(stage: str, name: str, lane_1: Mapping, make: Callable = january,
     found = month(path, lane_1)
     result = stage_result(found, days, month(official(3)[0], lane_1)["daily_cv_rmse"])
     again = choices_again(path, result["days"])
-    proofs = {"starting_states_unchanged": True, "chosen_state_held_by_every_process": True,
+    proofs = {"day_1_the_same_as_in_tuning": True, "starting_states_unchanged": True, "chosen_state_held_by_every_process": True,
               "ties_on_the_last_day": True, "straight_through_rows_are_the_same": split(straight["path"])[1] == split(path)[1],
               "numbers_as_recorded": as_recorded(found, days),
               "choices_the_same_when_worked_out_again": not again["mismatches"]}
@@ -580,16 +638,20 @@ def checked_again(record: Mapping, number: int, settings: Mapping, path: Path, l
     return found
 
 
-def fixed_record(number: int, settings: Mapping, path: Path, lane_1: Mapping, tuning_run: int | None = None) -> dict:
-    """What is recorded of a whole month with one setting, from its log alone. The log has to be of that setting. One
-    made here also has the branch number in its first line."""
+def log_of(path: Path, number: int, settings: Mapping, tuning_run: int | None) -> dict:
+    """A log's first line. The log has to be of the branch's setting. One made here also has the branch number in it."""
     header = json.loads(split(path)[0])
     own = {"lane": hs.FixedSetting.lane, "run": number} if tuning_run is None else {"lane": Lane3.lane}
     expected = {**own, "settings": {**settings, "batteries_only": False}, "clean_tree": True}
     wrong = [k for k, v in expected.items() if header.get(k) != v]
     if wrong:
         raise RuntimeError(f"{path.name} is not a log of branch {number}: {', '.join(wrong)}")
-    found = month(path, lane_1)
+    return header
+
+
+def fixed_record(number: int, settings: Mapping, path: Path, lane_1: Mapping, tuning_run: int | None = None) -> dict:
+    """What is recorded of a whole month with one setting, from its log alone."""
+    header, found = log_of(path, number, settings, tuning_run), month(path, lane_1)
     return {"branch": number, "settings": dict(settings),
             "made_for": OWN_RUN if tuning_run is None else f"tuning run {tuning_run}", "log": path.name,
             "log_sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "code_commit": header["code_commit"],
@@ -600,14 +662,7 @@ def fixed_record(number: int, settings: Mapping, path: Path, lane_1: Mapping, tu
 
 def run_in_tuning(settings: Sequence[Mapping], lane_1: Mapping) -> list[dict]:
     """The settings of a stage that lane 3's tuning has run already, from their logs."""
-    out = []
-    for r in json.loads(TUNING.read_text())["corrected_optimizer"]["runs"]:
-        if r["settings"] in settings:
-            path = harness.RUNS / r["log"]
-            if hashlib.sha256(path.read_bytes()).hexdigest() != r["log_sha256"]:
-                raise SystemExit(f"{path.name} is not the log that was recorded")
-            out.append(fixed_record(settings.index(r["settings"]) + 1, r["settings"], path, lane_1, r["run"]))
-    return out
+    return [fixed_record(number, settings[number - 1], path, lane_1, run) for number, run, path in in_tuning(settings)]
 
 
 def fixed(stage: str, commit: str, code: str, lane_1: Mapping, content: Mapping, make: Callable = january,

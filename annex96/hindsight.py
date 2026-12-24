@@ -42,6 +42,8 @@ PASS_BELOW = 10.867619073033428  # 5 percent below it. A stage that passes is un
 STAGES = {"A": (5.0,), "B": (5.0, 8.0, 3.0)}  # the values of surprise_c
 VALUES = {"heat_price": (0.03, 0.01, 0.06), "stored_value": (0.0, 0.03, 0.08), "tomorrow_weight": (1.0, 0.5, 0.25)}
 RANDOM_IDS = ("_Environment__uid", "'uid'")  # drawn anew in every process, on objects and in the thermostat's metadata
+DECIDED = ("battery_action_requested", "battery_action_applied", "heating_action_requested", "heating_action_applied",
+           "shown_thermostat_heating")  # a home's columns about the action sent in the hour. The others are measured
 CHOSEN, LOST, OUT, ALL_OUT = "chosen", "lost_on_tracking", "out_under_the_comfort_rule", "every_branch_out"
 
 
@@ -207,6 +209,9 @@ def play(state: State, settings: Mapping[str, float], day: int, lane_1: Mapping[
                      "signed_kwh": math.fsum(homes_now[h]["net_kwh"] for h in homes), "target_kwh": target[now],
                      "target_days_shown": f"1-{day_of(min(now + 1, last))}"}
 
+    def shown_now():
+        return {h: {n: float(v) for n, v in zip(env.observation_names[i], state.raw[i])} for i, h in enumerate(homes)}
+
     def finished(row, hour):
         for h in homes:
             write([row[h].get(c) for c in columns])
@@ -214,7 +219,7 @@ def play(state: State, settings: Mapping[str, float], day: int, lane_1: Mapping[
 
     for now in decision_steps(day):
         row, hour = hour_so_far(now)
-        seen = {h: {n: float(v) for n, v in zip(env.observation_names[i], state.raw[i])} for i, h in enumerate(homes)}
+        seen = shown_now()
         heat = thermostat.predict(state.raw, deterministic=True)
         asked = {h: float(heat[i][action_names[i].index(HEATING)]) for i, h in enumerate(homes)}
         decision = controller.act(harness.Shown(now, {h: dict(o) for h, o in seen.items()},
@@ -238,6 +243,12 @@ def play(state: State, settings: Mapping[str, float], day: int, lane_1: Mapping[
 
     end = HOURS * day - 1
     row, hour = hour_so_far(end)
+    hour_24 = None
+    if day == 1:  # what the day's last action led to. The row itself is finished by day 2, with day 2's action
+        seen = shown_now()
+        full = {h: {**row[h], **{"obs_" + n: v for n, v in seen[h].items()}} for h in homes}
+        hour_24 = [*({c: full[h].get(c) for c in columns if c not in DECIDED} for h in homes),
+                   {c: v for c, v in hour.items() if c not in harness.EVENT_COLUMNS}]
     if end == last:  # nothing is left to decide. On other days the next day's setting finishes this row
         finished(row, hour)
     day_hours = range(end + 1 - HOURS, end + 1)
@@ -255,7 +266,7 @@ def play(state: State, settings: Mapping[str, float], day: int, lane_1: Mapping[
             "homes_held_by_surprise": int((planner.surprised & ~planner.by_margins).sum()),
             "solve_status": statuses, "battery_requests_cut": cut,
             "rows_sha256": hashlib.sha256(rows.encode("ascii")).hexdigest(), "end_fingerprint": state.fingerprint()},
-        "rows": rows, "actions": taken, "controller": pickle.dumps(controller)}
+        "rows": rows, "hour_24": hour_24, "actions": taken, "controller": pickle.dumps(controller)}
 
 
 def follow(state: State, actions: Sequence, controller: bytes) -> None:

@@ -36,6 +36,9 @@ def ran(tmp_path_factory):
         patch.setattr(tool, "official", lambda lane: official)
         patch.setattr(tool, "FOLDER", folder)
         patch.setattr(tool.hs, "branches", lambda stage: SIX)
+        env, _ = made_up.make()
+        other = harness.run(Lane3(parameters, **SIX[3]), folder / "other.jsonl", start=lambda: env)["path"]
+        patch.setattr(tool, "day_1_in_tuning", lambda *a: {1: (53, tool.first_day(path)), 4: (22, tool.first_day(other))})
         proofs = tool.prove("A", "small", LANE_1, made_up.make, 2, out_days=())
         result = tool.run_stage("A", "small", LANE_1, made_up.make, 2)
     return {"folder": folder, "proofs": proofs, "result": result, "official": official}
@@ -44,6 +47,7 @@ def ran(tmp_path_factory):
 def test_the_forced_run_is_lane_3s_log_and_gives_the_same_one_after_another(ran):
     proofs = ran["proofs"]
     assert proofs["passed"] and proofs["official_log"]["passed"] and proofs["numbers_as_recorded"]
+    assert proofs["day_1_the_same_as_in_tuning_runs"] == [22, 53]
     assert proofs["one_after_another"] == {"branch_days": 18, "different": 0, "starting_states_unchanged": True}
     first, rows = tool.split(ran["folder"] / "small_forced.jsonl")
     assert rows == tool.split(ran["official"][0])[1]
@@ -52,7 +56,7 @@ def test_the_forced_run_is_lane_3s_log_and_gives_the_same_one_after_another(ran)
 
 def test_the_stage_counts_and_its_schedule_run_straight_through_gives_its_rows(ran):
     result = ran["result"]
-    assert result["counts"] and all(result["proofs"].values()) and len(result["proofs"]) == 6
+    assert result["counts"] and all(result["proofs"].values()) and len(result["proofs"]) == 7
     assert result["choices_again"]["days"] == 3 and result["choices_again"]["mismatches"] == []
     days = result["days"]
     assert sum(result["setting_53_days"].values()) == len(days) == 3
@@ -100,7 +104,7 @@ class FakeTeam:
     def all_of(self, day, settings):
         return [{"record": {"day": day, "branch": n, "settings": settings[n - 1], "cv_rmse": 5.0 + (0 if self.tie else n), "out": False,
                             "worst_extra_hours": 0, "extra_hours": {"a": 0}, "end_fingerprint": "end"},
-                 "rows": "", "actions": [], "controller": b"", "seconds": 1.0, "copy_seconds": 0.1}
+                 "rows": "", "hour_24": None, "actions": [], "controller": b"", "seconds": 1.0, "copy_seconds": 0.1}
                 for n in range(1, len(settings) + 1)]
 
     def everyone(self, what, *arguments):
@@ -147,6 +151,7 @@ def test_the_forced_run_has_to_be_out_on_exactly_the_days_written_down(ran, monk
     monkeypatch.setattr(tool, "FOLDER", tmp_path)
     monkeypatch.setattr(tool, "official", lambda lane: ran["official"])
     monkeypatch.setattr(tool.hs, "branches", lambda stage: SIX[:3])
+    monkeypatch.setattr(tool, "day_1_in_tuning", lambda *a: {})
     monkeypatch.setattr(tool, "again_in_turn", lambda *a: pytest.fail("it went on"))
     for name in ("installed_packages", "code_state", "build_thermostat"):
         monkeypatch.setattr(harness, name, getattr(harness, name))
@@ -164,6 +169,92 @@ def test_an_error_in_a_process_ends_the_run_with_its_reason():
     with pytest.raises(RuntimeError, match="no homes today"):
         team.__enter__()
     assert not any(p.is_alive() for p in team.processes)
+
+
+# Day 1 against tuning
+
+TUNING_RUNS = {r["run"]: r["settings"] for r in json.loads(tool.TUNING.read_text())["corrected_optimizer"]["runs"]
+               if r["run"] in tool.TUNED["B"]}
+
+
+@pytest.fixture
+def kept_harness(monkeypatch):
+    for name in ("installed_packages", "code_state", "build_thermostat"):
+        monkeypatch.setattr(harness, name, getattr(harness, name))  # put back what make() replaces
+
+
+def switched_on_day_1(settings):
+    """Day 1 as a branch runs it: started with lane 3's own setting, copied, then switched."""
+    state = hs.begin(*made_up.make())
+    assert state.controller.planner.settings == FROZEN
+    return hs.play(state.copied(), settings, 1, LANE_1)
+
+
+@pytest.mark.parametrize("run", tool.TUNED["B"])
+def test_a_controller_started_with_a_setting_has_the_day_1_of_one_switched_to_it(tmp_path, kept_harness, run):
+    env, parameters = made_up.make()
+    path = harness.run(Lane3(parameters, **TUNING_RUNS[run]), tmp_path / "t.jsonl", start=lambda: env)["path"]
+    header, day = json.loads(tool.split(path)[0]), tool.first_day(path)
+    assert len(day["rows"].splitlines()) == 23 * 3 and len(day["hour_24"]) == 3
+    assert tool.day_1_differences([switched_on_day_1(TUNING_RUNS[run])], {1: (run, day)}, header) == []
+
+
+def test_any_difference_on_day_1_is_found_and_the_action_of_hour_24_is_left_out(tmp_path, kept_harness):
+    env, parameters = made_up.make()
+    path = harness.run(Lane3(parameters, **FROZEN), tmp_path / "t.jsonl", start=lambda: env)["path"]
+    header, played = json.loads(tool.split(path)[0]), [switched_on_day_1(FROZEN)]
+    lines = path.read_text().splitlines(keepends=True)
+
+    def changed(line, column, columns):
+        row = json.loads(lines[line])
+        at = header[columns].index(column)
+        row[at] = "another" if isinstance(row[at], str) else (row[at] or 0.0) + 1e-9
+        copy_ = tmp_path / "changed.jsonl"
+        copy_.write_bytes("".join([*lines[:line], json.dumps(row, separators=(",", ":")) + "\n",
+                                   *lines[line + 1:]]).encode())
+        return tool.day_1_differences(played, {1: (53, tool.first_day(copy_))}, header)
+
+    first_of_24 = 1 + 23 * 3
+    for column in ("battery_action_requested", "heating_action_applied"):
+        assert changed(first_of_24 - 3, column, "home_columns") == [
+            "branch 1 differs from tuning run 53 in the first 23 decisions"]
+    for column in hs.DECIDED:
+        assert changed(first_of_24, column, "home_columns") == []
+    assert changed(first_of_24 + 2, "solve_status", "hour_columns") == []
+    for line, column, columns in ((first_of_24, "indoor_c", "home_columns"), (first_of_24 + 2, "floored_kwh", "hour_columns"),
+                                  (first_of_24 + 1, "obs_electrical_storage_soc", "home_columns")):
+        assert changed(line, column, columns) == ["branch 1 differs from tuning run 53 in hour 24"]
+    assert changed(first_of_24 + 3, "indoor_c", "home_columns") == []  # day 2
+    day = tool.first_day(path)
+    assert tool.day_1_differences([switched_on_day_1(TUNING_RUNS[22])], {1: (53, day)}, header) != []
+
+
+def test_a_day_1_that_differs_stops_the_run_before_anything_is_chosen(tmp_path, monkeypatch):
+    monkeypatch.setattr(tool.hs, "choose", lambda records: pytest.fail("a branch was chosen"))
+    header = {"steps": 48, "home_columns": ["x"], "hour_columns": ["y"]}
+    day = {"columns": [["x"], ["y"]], "rows": "[1]\n", "hour_24": None}
+    with pytest.raises(tool.ProofFailed, match="day 1: branch 2 differs from tuning run 22 in the first 23 decisions$"):
+        tool.carry(FakeTeam(), SIX[:3], tmp_path / "x.jsonl", header, False, {2: (22, day)})
+
+
+def test_the_tuning_logs_for_day_1_are_checked(tmp_path, monkeypatch):
+    log = tmp_path / "log.jsonl"
+    header = {"lane": 3, "settings": {**SIX[0], "batteries_only": False}, "clean_tree": True}
+    log.write_text(json.dumps(header) + "\n")
+    runs = [{"run": 53, "settings": SIX[0], "log": "log.jsonl", "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest()}]
+    monkeypatch.setattr(harness, "RUNS", tmp_path)
+    monkeypatch.setattr(tool, "TUNING", tmp_path / "tuning.json")
+    tool.TUNING.write_text(json.dumps({"corrected_optimizer": {"runs": runs}}))
+    assert tool.in_tuning(SIX) == [(1, 53, log)]
+    with pytest.raises(SystemExit, match=r"tuning runs \[22, 53\]"):  # one is missing
+        tool.day_1_in_tuning("A", SIX)
+    runs[0]["settings"] = SIX[1]
+    tool.TUNING.write_text(json.dumps({"corrected_optimizer": {"runs": runs}}))
+    with pytest.raises(RuntimeError, match="not a log of branch 2: settings"):
+        tool.in_tuning(SIX)
+    log.write_text("another log")
+    with pytest.raises(SystemExit, match="not the log that was recorded"):
+        tool.in_tuning(SIX)
 
 
 # The second look at every choice
@@ -248,6 +339,7 @@ def test_a_stage_with_a_wrong_choice_does_not_count(ran, tmp_path, monkeypatch, 
     monkeypatch.setattr(tool, "Team", OneAnswer)
     monkeypatch.setattr(tool, "FOLDER", tmp_path)
     monkeypatch.setattr(tool.hs, "branches", lambda stage: SIX[:3])
+    monkeypatch.setattr(tool, "day_1_in_tuning", lambda *a: {})
     monkeypatch.setattr(tool, "header_for", lambda *a: {"homes": ["a"], "steps": 48})
     monkeypatch.setattr(tool, "official", lambda lane: ran["official"])
     monkeypatch.setattr(tool, "month", lambda *a: {"daily_cv_rmse": [5.0, 5.0], "deciding_number": 5.0,
