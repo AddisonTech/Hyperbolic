@@ -400,15 +400,25 @@ def rows_by_day(path: Path) -> dict[int, bytes]:
     return {day: b"".join(lines[start:end]) for day, (start, end) in enumerate(zip([0, *ends], ends), 1)}
 
 
-def choices_again(path: Path, reported: Sequence[Mapping]) -> dict:
+def choices_again(path: Path, reported: Sequence[Mapping], settings: Sequence[Mapping]) -> dict:
     """A second look at every choice, from the branch records and the carried log as they are on disk. It shares no
-    code with choose() and does not use what the records say about being out, only each home's hours."""
+    code with choose() and does not use what the records say about being out, only each home's hours.
+
+    First the records have to be exactly the stage's branches, every day. If they are not, no choice is looked at."""
     with open(path.with_suffix(".branches.jsonl"), encoding="ascii") as file:
-        next(file)
+        first = json.loads(next(file))
         records = [json.loads(line) for line in file]
     carried, mismatches, tied_days = rows_by_day(path), [], []
+    if first != {"log": path.name, "branches": list(settings)}:
+        mismatches.append("the first line of the branch records is not the stage's")
     if [d["day"] for d in reported] != sorted(carried) or {r["day"] for r in records} != set(carried):
-        return {"days": len(reported), "days_with_a_tie": [], "mismatches": ["the days are not the same"]}
+        mismatches.append("the days are not the same")
+    for day in sorted(carried):
+        wrong = not_as_expected([r for r in records if r["day"] == day], day, settings)
+        if wrong:
+            mismatches.append(f"day {day}: branches {wrong}")
+    if mismatches:
+        return {"days": len(reported), "days_with_a_tie": [], "mismatches": mismatches}
     for told in reported:
         day = told["day"]
         today = {r["branch"]: r for r in records if r["day"] == day}
@@ -604,7 +614,7 @@ def run_stage(stage: str, name: str, lane_1: Mapping, make: Callable = january,
                            FOLDER / f"{name}_straight.jsonl", start=lambda: env)
     found = month(path, lane_1)
     result = stage_result(found, days, month(official(3)[0], lane_1)["daily_cv_rmse"])
-    again = choices_again(path, result["days"])
+    again = choices_again(path, result["days"], settings)
     proofs = {"day_1_the_same_as_in_tuning": True, "starting_states_unchanged": True, "chosen_state_held_by_every_process": True,
               "ties_on_the_last_day": True, "straight_through_rows_are_the_same": split(straight["path"])[1] == split(path)[1],
               "numbers_as_recorded": as_recorded(found, days),

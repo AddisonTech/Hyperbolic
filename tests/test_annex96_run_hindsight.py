@@ -263,12 +263,12 @@ def on_disk(folder, days, carried):
     """A log of one home and its branch records. `days`: each day's (CV-RMSE, extra hours) by branch."""
     path, texts = folder / "s.jsonl", {}
     with open(folder / "s.branches.jsonl", "w") as file:
-        file.write("{}\n")
+        file.write(json.dumps({"log": "s.jsonl", "branches": SIX[:3]}) + "\n")
         for d, branches in enumerate(days, 1):
             steps = [*hs.decision_steps(d), *([24 * d - 1] if d == len(days) else [])]
             for n, (cv, extra) in enumerate(branches, 1):
                 text = texts[d, n] = "".join(f"[{t},{n}]\n[{t}]\n" for t in steps)
-                file.write(json.dumps({"day": d, "branch": n, "cv_rmse": cv, "extra_hours": {"a": extra, "b": -3},
+                file.write(json.dumps({"day": d, "branch": n, "settings": SIX[n - 1], "cv_rmse": cv, "extra_hours": {"a": extra, "b": -3},
                                        "out": extra > 7, "rows_sha256": hashlib.sha256(text.encode()).hexdigest()})
                            + "\n")
     path.write_bytes((json.dumps({"homes": ["a"], "steps": 24 * len(days)}) + "\n" + "".join(
@@ -290,7 +290,7 @@ RIGHT = [2, 3, 1, 3]
 
 
 def test_the_second_look_agrees_with_the_right_choices_and_with_choose(tmp_path):
-    found = tool.choices_again(on_disk(tmp_path, FOUR_DAYS, RIGHT), told(FOUR_DAYS, RIGHT, [4]))
+    found = tool.choices_again(on_disk(tmp_path, FOUR_DAYS, RIGHT), told(FOUR_DAYS, RIGHT, [4]), SIX[:3])
     assert found == {"days": 4, "days_with_a_tie": [3], "mismatches": []}
     for branches, right in zip(FOUR_DAYS, RIGHT):
         assert hs.choose([{"branch": n, "cv_rmse": cv, "worst_extra_hours": extra, "out": extra > 7}
@@ -300,25 +300,67 @@ def test_the_second_look_agrees_with_the_right_choices_and_with_choose(tmp_path)
 @pytest.mark.parametrize("day, wrong", [(1, 1), (1, 3), (2, 2), (2, 1), (3, 2), (4, 1), (4, 2)])
 def test_a_wrong_choice_is_found_whichever_rule_it_breaks(tmp_path, day, wrong):
     chosen = [wrong if d == day else n for d, n in enumerate(RIGHT, 1)]
-    found = tool.choices_again(on_disk(tmp_path, FOUR_DAYS, chosen), told(FOUR_DAYS, chosen, [4]))["mismatches"]
+    found = tool.choices_again(on_disk(tmp_path, FOUR_DAYS, chosen), told(FOUR_DAYS, chosen, [4]), SIX[:3])["mismatches"]
     assert f"day {day}: the branch chosen" in found and f"day {day}: the rows carried on" in found
     assert all(m.startswith(f"day {day}:") for m in found)
 
 
 def test_the_right_choice_with_another_branch_carried_on_or_misreported_is_found(tmp_path):
     path = on_disk(tmp_path, FOUR_DAYS, [2, 3, 2, 3])
-    assert tool.choices_again(path, told(FOUR_DAYS, RIGHT, [4]))["mismatches"] == ["day 3: the rows carried on"]
+    assert tool.choices_again(path, told(FOUR_DAYS, RIGHT, [4]), SIX[:3])["mismatches"] == ["day 3: the rows carried on"]
     path = on_disk(tmp_path, FOUR_DAYS, RIGHT)
-    assert tool.choices_again(path, told(FOUR_DAYS, RIGHT))["mismatches"] == ["day 4: rule 4"]
+    assert tool.choices_again(path, told(FOUR_DAYS, RIGHT), SIX[:3])["mismatches"] == ["day 4: rule 4"]
     report = told(FOUR_DAYS, RIGHT, [4])
     report[1]["branches_out"] = []
     report[2]["cv_rmse_by_branch"][2] = float(np.nextafter(9.0, 0))
-    assert tool.choices_again(path, report)["mismatches"] == ["day 2: the branches out", "day 3: every CV-RMSE"]
-    assert tool.choices_again(path, report[:3])["mismatches"] == ["the days are not the same"]
+    assert tool.choices_again(path, report, SIX[:3])["mismatches"] == ["day 2: the branches out", "day 3: every CV-RMSE"]
+    assert tool.choices_again(path, report[:3], SIX[:3])["mismatches"] == ["the days are not the same"]
 
 
-@pytest.mark.parametrize("wrong", [False, True])
-def test_a_stage_with_a_wrong_choice_does_not_count(ran, tmp_path, monkeypatch, wrong):
+def rewritten(records_path, change):
+    """Changes the branch records on disk. `change` gets them without the first line and gives back what to write."""
+    first, *lines = records_path.read_text().splitlines()
+    records = change([json.loads(line) for line in lines])
+    records_path.write_text("\n".join([first, *(json.dumps(r) for r in records)]) + "\n")
+
+
+def on_day_1(branch, change):
+    """Puts what change(record) gives in the place of one branch's record of day 1."""
+    return lambda records: [new for r in records for new in (
+        change(r) if (r["day"], r["branch"]) == (1, branch) else [r])]
+
+
+# Everything else in the records stays as it was, so the numbers alone show nothing
+CHANGED_RECORDS = [
+    (on_day_1(2, lambda r: [{**r, "cv_rmse": 1.0}, r]), "day 1: branches repeated [2]"),  # the last copy is the right one
+    (on_day_1(2, lambda r: [r, {**r, "cv_rmse": 1.0}]), "day 1: branches repeated [2]"),
+    (on_day_1(2, lambda r: [r, r]), "day 1: branches repeated [2]"),
+    (on_day_1(3, lambda r: [{**r, "settings": SIX[4]}]), "day 1: branches with other settings [3]"),
+    (on_day_1(3, lambda r: [{**r, "branch": 999}]), "day 1: branches missing [3], unexpected [999]"),
+    (on_day_1(3, lambda r: []), "day 1: branches missing [3]")]
+
+
+@pytest.mark.parametrize("change, reason", CHANGED_RECORDS)
+def test_records_on_disk_that_are_not_exactly_the_stages_branches_are_refused(tmp_path, change, reason):
+    path = on_disk(tmp_path, FOUR_DAYS, RIGHT)
+    rewritten(tmp_path / "s.branches.jsonl", change)
+    assert tool.choices_again(path, told(FOUR_DAYS, RIGHT, [4]), SIX[:3])["mismatches"] == [reason]
+
+
+@pytest.mark.parametrize("first", [
+    {"log": "s.jsonl", "branches": SIX[:2]}, {"log": "s.jsonl", "branches": [SIX[1], SIX[0], SIX[2]]},
+    {"log": "other.jsonl", "branches": SIX[:3]}, {}])
+def test_the_first_line_of_the_branch_records_has_to_be_the_stages(tmp_path, first):
+    path, records = on_disk(tmp_path, FOUR_DAYS, RIGHT), tmp_path / "s.branches.jsonl"
+    records.write_text("\n".join([json.dumps(first), *records.read_text().splitlines()[1:]]) + "\n")
+    assert tool.choices_again(path, told(FOUR_DAYS, RIGHT, [4]), SIX[:3])["mismatches"] == [
+        "the first line of the branch records is not the stage's"]
+
+
+@pytest.fixture
+def quick_stage(ran, tmp_path, monkeypatch):
+    """A stage of two days with made up answers. Call it with what happens to the branch records on disk before the
+    second look."""
     class OneAnswer(FakeTeam):
         facts = None
 
@@ -345,10 +387,31 @@ def test_a_stage_with_a_wrong_choice_does_not_count(ran, tmp_path, monkeypatch, 
     monkeypatch.setattr(tool, "month", lambda *a: {"daily_cv_rmse": [5.0, 5.0], "deciding_number": 5.0,
                                                    "comfort_condition_met": True, "worst_extra_hours": 0})
     monkeypatch.setattr(tool, "as_recorded", lambda *a: True)
-    monkeypatch.setattr(harness, "run", lambda controller, path, start: {"path": tmp_path / "s.jsonl"})
+
+    def stage(change=lambda records: records):
+        def straight_through(controller, path, start):
+            rewritten(tmp_path / "s.branches.jsonl", change)
+            return {"path": tmp_path / "s.jsonl"}
+
+        monkeypatch.setattr(harness, "run", straight_through)
+        return tool.run_stage("A", "s", LANE_1, lambda: (None, made_up.parameters()), 1)
+
+    return stage
+
+
+@pytest.mark.parametrize("change, reason", CHANGED_RECORDS)
+def test_a_stage_whose_records_on_disk_are_not_its_branches_does_not_count(quick_stage, change, reason):
+    result = quick_stage(change)
+    assert result["counts"] is False and "passes" not in result
+    assert result["choices_again"]["mismatches"] == [reason]
+    assert [name for name, fine in result["proofs"].items() if not fine] == ["choices_the_same_when_worked_out_again"]
+
+
+@pytest.mark.parametrize("wrong", [False, True])
+def test_a_stage_with_a_wrong_choice_does_not_count(quick_stage, monkeypatch, wrong):
     if wrong:
         monkeypatch.setattr(tool.hs, "choose", lambda records: (2, False))  # a tie that has to go to branch 1
-    result = tool.run_stage("A", "s", LANE_1, lambda: (None, made_up.parameters()), 1)
+    result = quick_stage()
     assert result["counts"] is not wrong and ("passes" in result) is not wrong
     if wrong:
         assert "day 1: the branch chosen" in result["choices_again"]["mismatches"]
