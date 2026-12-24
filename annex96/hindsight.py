@@ -248,7 +248,7 @@ def play(state: State, settings: Mapping[str, float], day: int, lane_1: Mapping[
     planner, rows = controller.planner, "".join(lines)
     return {
         "record": {
-            "day": day, "cv_rmse": scorer.cv_rmse([load[t] for t in day_hours], [target[t] for t in day_hours]),
+            "day": day, "settings": dict(planner.settings), "cv_rmse": scorer.cv_rmse([load[t] for t in day_hours], [target[t] for t in day_hours]),
             "out": not comfort["met"], "worst_extra_hours": max(extra.values()),
             "worst_home": max(extra, key=extra.__getitem__), "extra_hours": extra,
             "homes_held_by_margins": int(planner.by_margins.sum()),

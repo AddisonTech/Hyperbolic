@@ -171,18 +171,19 @@ class Team:
         return [self.answer(p) for p in self.pipes]
 
     def play(self, day: int, settings: Sequence[Mapping]) -> list[dict]:
-        """Every branch of a day, in the branch order."""
-        left, free, busy, done = collections.deque(enumerate(settings, 1)), list(self.pipes), {}, {}
+        """Every branch of a day, in the branch order. What comes back is not assumed to be complete."""
+        left, free, busy, done = collections.deque(enumerate(settings, 1)), list(self.pipes), set(), []
         while left or busy:
             while left and free:
                 number, own = left.popleft()
                 pipe = free.pop()
                 pipe.send(("branch", (day, number, own)))
-                busy[pipe] = number
+                busy.add(pipe)
             for pipe in wait(list(busy)):
-                done[busy.pop(pipe)] = self.answer(pipe)
+                done.append(self.answer(pipe))
+                busy.remove(pipe)
                 free.append(pipe)
-        return [done[n] for n in sorted(done)]
+        return sorted(done, key=lambda p: p["record"]["branch"])
 
 
 # A month of days
@@ -196,6 +197,18 @@ def header_for(facts: Mapping, kind: str, stage: str) -> dict:
             "packages": harness.installed_packages(), "packages_match_environment_txt": True, "steps": facts["steps"],
             "homes": facts["homes"], "equipment": facts["equipment"], "notes": harness.NOTES,
             "home_columns": facts["home_columns"], "hour_columns": list(harness.HOUR_COLUMNS)}
+
+
+def not_as_expected(records: Sequence[Mapping], day: int, settings: Sequence[Mapping]) -> str | None:
+    """What is wrong with a day's branches, unless each one is there exactly once, for that day and with its settings."""
+    came = collections.Counter(r["branch"] for r in records)
+    wrong = {"missing": [n for n in range(1, len(settings) + 1) if n not in came],
+             "repeated": sorted(n for n, times in came.items() if times > 1),
+             "unexpected": sorted(n for n in came if not 1 <= n <= len(settings))}
+    wrong["of another day"] = [r["branch"] for r in records if r["day"] != day]
+    wrong["with other settings"] = [r["branch"] for r in records if r["branch"] not in wrong["unexpected"]
+                                    and r["settings"] != settings[r["branch"] - 1]]
+    return ", ".join(f"{what} {numbers}" for what, numbers in wrong.items() if numbers) or None
 
 
 def carry(team: Team, settings: Sequence[Mapping], path: Path, header: Mapping, forced: bool) -> list[dict]:
@@ -216,6 +229,9 @@ def carry(team: Team, settings: Sequence[Mapping], path: Path, header: Mapping, 
             for p in played:
                 beside.write(p["record"])
                 timing.write([day, p["record"]["branch"], p["seconds"], p["copy_seconds"]])
+            wrong = not_as_expected(records, day, settings)
+            if wrong:
+                raise ProofFailed(f"day {day}: branches {wrong}")
             if not all(team.everyone("unchanged")):
                 raise ProofFailed(f"day {day}: the starting state or the random states changed")
             by_rule, all_out = hs.choose(records)

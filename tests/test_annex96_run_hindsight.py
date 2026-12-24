@@ -90,17 +90,47 @@ def test_another_log_or_another_first_line_is_not_taken_for_the_official_one(ran
 class FakeTeam:
     """Two days of made up answers, for what cannot go wrong with real copies."""
 
-    def __init__(self, untouched=True, held="end", tie=True):
-        self.untouched, self.held, self.tie = untouched, held, tie
+    def __init__(self, untouched=True, held="end", tie=True, change=lambda played: played):
+        self.untouched, self.held, self.tie, self.change = untouched, held, tie, change
 
     def play(self, day, settings):
-        return [{"record": {"day": day, "branch": n, "cv_rmse": 5.0 + (0 if self.tie else n), "out": False,
+        return self.change(self.all_of(day, settings))
+
+    def all_of(self, day, settings):
+        return [{"record": {"day": day, "branch": n, "settings": settings[n - 1], "cv_rmse": 5.0 + (0 if self.tie else n), "out": False,
                             "worst_extra_hours": 0, "extra_hours": {"a": 0}, "end_fingerprint": "end"},
                  "rows": "", "actions": [], "controller": b"", "seconds": 1.0, "copy_seconds": 0.1}
                 for n in range(1, len(settings) + 1)]
 
     def everyone(self, what, *arguments):
         return [True, self.untouched] if what == "unchanged" else ["end", self.held]
+
+
+def with_first(**changes):
+    return lambda played: [{**played[0], "record": {**played[0]["record"], **changes}}, *played[1:]]
+
+
+@pytest.mark.parametrize("change, reason", [
+    (lambda played: played[:-1], r"missing \[3\]$"), (lambda played: played[:1] + played, r"repeated \[1\]$"),
+    (with_first(branch=2), r"missing \[1\], repeated \[2\], with other settings \[2\]$"),
+    (with_first(branch=4), r"missing \[1\], unexpected \[4\]$"), (with_first(day=9), r"of another day \[1\]$"),
+    (with_first(settings=SIX[1]), r"with other settings \[1\]$"), (lambda played: [], r"missing \[1, 2, 3\]$")])
+def test_a_day_without_exactly_its_branches_stops_before_anything_is_chosen(tmp_path, monkeypatch, change, reason):
+    monkeypatch.setattr(tool.hs, "choose", lambda records: pytest.fail("a branch was chosen"))
+    monkeypatch.setattr(FakeTeam, "everyone", lambda *a: pytest.fail("a proof was made"))
+    with pytest.raises(tool.ProofFailed, match="day 1: branches " + reason):
+        tool.carry(FakeTeam(change=change), SIX[:3], tmp_path / "x.jsonl", {"steps": 48}, forced=False)
+
+
+def test_a_repeated_answer_from_a_process_is_not_hidden(monkeypatch):
+    class Pipe:
+        def send(self, message): ...
+        def recv(self): return True, {"record": {"branch": 1}}
+
+    team = tool.Team.__new__(tool.Team)
+    team.pipes = [Pipe()]
+    monkeypatch.setattr(tool, "wait", lambda pipes: pipes)
+    assert [p["record"]["branch"] for p in team.play(1, SIX[:3])] == [1, 1, 1]
 
 
 @pytest.mark.parametrize("team, reason", [
