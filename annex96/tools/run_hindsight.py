@@ -44,6 +44,7 @@ import hashlib
 import json
 import multiprocessing
 import platform
+import random
 import subprocess
 import sys
 import time
@@ -81,7 +82,13 @@ class ProofFailed(Exception):
 
 
 def january():
-    """The simulator on the January copies, and lane 3's own parameters."""
+    """The simulator on the January copies, and lane 3's own parameters. Everything here that builds it does so here.
+
+    The simulator draws from Python's random generator while it is built: a seed, an efficiency and a loss for devices
+    that no home has (three tanks of size 0) and for the other loads' device. No result depends on them, but they would
+    differ from process to process, and the processes' states are compared in full. So the generator is seeded first.
+    NumPy's and PyTorch's are left alone, since nothing in the state differs because of them."""
+    random.seed(0)
     return runner.start(), None
 
 

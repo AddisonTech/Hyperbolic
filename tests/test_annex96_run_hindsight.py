@@ -1,8 +1,12 @@
 """The hindsight diagnostic's processes, proofs, record and report, on made up homes. No simulator."""
 
+import collections
 import copy
+import functools
 import hashlib
+import inspect
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -24,8 +28,10 @@ SIX = hs.branches("A")[:3] + hs.branches("A")[9:12]
 
 @pytest.fixture(scope="module")
 def ran(tmp_path_factory):
-    """A small stage from end to end: the proofs, the stage and lane 3's own log, with two real processes."""
-    folder = tmp_path_factory.mktemp("hindsight")
+    """A small stage from end to end: the proofs, the stage and lane 3's own log, with two real processes. The homes
+    have a device that draws random values when it is built, and lane 3's own log is of homes without one."""
+    folder, notes, before = tmp_path_factory.mktemp("hindsight"), tmp_path_factory.mktemp("notes"), random.getstate()
+    make = functools.partial(made_up.make_by_january, notes)
     with pytest.MonkeyPatch.context() as patch:
         for name in ("installed_packages", "code_state", "build_thermostat"):
             patch.setattr(harness, name, getattr(harness, name))
@@ -39,9 +45,18 @@ def ran(tmp_path_factory):
         env, _ = made_up.make()
         other = harness.run(Lane3(parameters, **SIX[3]), folder / "other.jsonl", start=lambda: env)["path"]
         patch.setattr(tool, "day_1_in_tuning", lambda *a: {1: (53, tool.first_day(path)), 4: (22, tool.first_day(other))})
-        proofs = tool.prove("A", "small", LANE_1, made_up.make, 2, out_days=())
-        result = tool.run_stage("A", "small", LANE_1, made_up.make, 2)
-    return {"folder": folder, "proofs": proofs, "result": result, "official": official}
+        proofs = tool.prove("A", "small", LANE_1, make, 2, out_days=())
+        result = tool.run_stage("A", "small", LANE_1, make, 2)
+    random.setstate(before)
+    return {"folder": folder, "proofs": proofs, "result": result, "official": official, "builds": builds(notes)}
+
+
+def builds(notes):
+    """How often the homes were built on each path through the tool, and whether it was right after the seed."""
+    paths = {"serve": "a worker", "one_after_another": "one after another", "run_stage": "straight through",
+             "one_fixed": "a fixed run"}
+    found = [json.loads(p.read_text()) for p in Path(notes).iterdir()]
+    return collections.Counter((next((paths[a] for a in f["asked"] if a in paths), "?"), f["seeded"]) for f in found)
 
 
 def test_the_forced_run_is_lane_3s_log_and_gives_the_same_one_after_another(ran):
@@ -88,6 +103,74 @@ def test_another_log_or_another_first_line_is_not_taken_for_the_official_one(ran
     changed.write_bytes(json.dumps(header).encode() + b"\n" + rows)
     found = tool.against_the_official_log(changed, official, digest)
     assert found["fields_that_differ"] == ["equipment"] and not found["passed"]
+
+
+# The seed
+
+@pytest.fixture
+def same_generator(monkeypatch):
+    """Puts back what the made up homes replace, and Python's generator."""
+    for name in ("installed_packages", "code_state", "build_thermostat"):
+        monkeypatch.setattr(harness, name, getattr(harness, name))
+    monkeypatch.setattr(tool.runner, "start", lambda: pytest.fail("the simulator was started"))
+    before = random.getstate()
+    yield
+    random.setstate(before)
+
+
+def test_without_the_seed_two_builds_differ_and_the_start_check_fails(same_generator):
+    one, other = (hs.begin(*made_up.make_unseeded()) for _ in range(2))
+    assert one.fingerprint() != other.fingerprint()
+    team = tool.Team(made_up.make_unseeded, LANE_1, 2)
+    with pytest.raises(tool.ProofFailed, match="do not start from the same state"):
+        team.__enter__()
+    assert not any(p.is_alive() for p in team.processes)
+
+
+def test_with_the_seed_two_builds_are_the_same_and_the_start_check_passes(same_generator):
+    one, other = (hs.begin(*made_up.make_by_january()) for _ in range(2))
+    assert one.fingerprint() == other.fingerprint()
+    assert one.env.buildings[0].unused_tank.efficiency != one.env.buildings[1].unused_tank.efficiency  # still drawn
+    with tool.Team(made_up.make_by_january, LANE_1, 2) as team:
+        assert team.facts["fingerprint"] == one.fingerprint()
+
+
+def test_january_seeds_pythons_generator_right_before_the_build_and_no_other(same_generator, monkeypatch):
+    import torch
+
+    def states():
+        return random.getstate(), repr(np.random.get_state()), torch.get_rng_state().tolist()
+
+    seen = []
+    monkeypatch.setattr(tool.runner, "start", lambda: seen.append(states()) or "homes")
+    random.random()
+    before = states()
+    assert tool.january() == ("homes", None)
+    assert seen[0][0] == random.Random(0).getstate() != before[0] and seen[0][1:] == before[1:]
+
+
+def test_the_seed_comes_before_the_build_in_the_proofs_and_in_the_stage(ran):
+    assert ran["proofs"]["passed"] and ran["result"]["counts"]
+    assert ran["builds"] == {("a worker", True): 4, ("one after another", True): 2, ("straight through", True): 1}
+
+
+def test_the_seed_comes_before_the_build_in_the_fixed_runs(same_generator, tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.setattr(tool, "FOLDER", tmp_path)
+    monkeypatch.setattr(tool.hs, "branches", lambda stage: SIX[:2])
+    monkeypatch.setattr(tool, "run_in_tuning", lambda *a: [])
+    content = tool.fixed("A", "abc", None, LANE_1, {}, functools.partial(made_up.make_by_january, notes), 2)
+    assert [r["branch"] for r in content["stages"]["A"]["fixed"]["runs"]] == [1, 2]
+    assert builds(notes) == {("a fixed run", True): 2}
+
+
+def test_nothing_in_the_tool_builds_the_simulator_but_january():
+    for command in (tool.prove, tool.run_stage, tool.fixed):
+        assert inspect.signature(command).parameters["make"].default is tool.january
+    assert "make" not in inspect.getsource(tool.main)  # so the commands use january
+    assert inspect.getsource(tool).count("runner.start") == inspect.getsource(tool.january).count("runner.start") == 1
+    assert "runner.start" not in inspect.getsource(hs)
 
 
 # What stops a stage
