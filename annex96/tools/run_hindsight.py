@@ -12,7 +12,8 @@ prove  The forced run: lane 3's own setting is chosen every day while every othe
        have to be those of lane 3's official log. Then the same branches again one after another, in processes that carry
        lane 3 from hour 0 and are handed nothing.
 stage  Only after its proofs have passed with the code as it is now. Afterwards the chosen settings are run once from
-       start to finish through the unchanged harness, and the rows have to be the same.
+       start to finish through the unchanged harness, and the rows have to be the same. Every choice is worked out a
+       second time from the records on disk, and has to be the same.
 fixed  The stage's other settings, each for the whole month and with the stage's code. For reference only. For stage B
        only if stage A fails and stage B passes. One that was made earlier is worked out again from its log.
 
@@ -335,6 +336,47 @@ def as_recorded(found: Mapping, days: Sequence[Mapping]) -> bool:
             and found["extra_hours_by_day"] == [r["extra_hours"] for r in chosen])
 
 
+def rows_by_day(path: Path) -> dict[int, bytes]:
+    """A log's rows, split into the parts that each day's setting wrote."""
+    first, rows = split(path)
+    header, lines = json.loads(first), rows.splitlines(keepends=True)
+    block, last = len(header["homes"]) + 1, header["steps"] // scorer.HOURS
+    ends = [block * (scorer.HOURS * day - 1) for day in range(1, last)] + [len(lines)]
+    return {day: b"".join(lines[start:end]) for day, (start, end) in enumerate(zip([0, *ends], ends), 1)}
+
+
+def choices_again(path: Path, reported: Sequence[Mapping]) -> dict:
+    """A second look at every choice, from the branch records and the carried log as they are on disk. It shares no
+    code with choose() and does not use what the records say about being out, only each home's hours."""
+    with open(path.with_suffix(".branches.jsonl"), encoding="ascii") as file:
+        next(file)
+        records = [json.loads(line) for line in file]
+    carried, mismatches, tied_days = rows_by_day(path), [], []
+    if [d["day"] for d in reported] != sorted(carried) or {r["day"] for r in records} != set(carried):
+        return {"days": len(reported), "days_with_a_tie": [], "mismatches": ["the days are not the same"]}
+    for told in reported:
+        day = told["day"]
+        today = {r["branch"]: r for r in records if r["day"] == day}
+        over = {n: max(r["extra_hours"].values()) for n, r in today.items()}
+        out = [n for n in sorted(today) if over[n] > scorer.COMFORT_ALLOWANCE_HOURS]
+        left, rule_4 = [n for n in sorted(today) if n not in out], len(out) == len(today)
+        if rule_4:
+            fewest = min(over.values())
+            left = [n for n in sorted(today) if over[n] == fewest]
+        lowest = min(today[n]["cv_rmse"] for n in left)
+        tied = [n for n in left if today[n]["cv_rmse"] == lowest]
+        if len(tied) > 1:
+            tied_days.append(day)
+        looked_at = {
+            "the branch chosen": (told["chosen"], tied[0]), "its CV-RMSE": (told["cv_rmse"], lowest),
+            "rule 4": (told["rule_4_used"], rule_4), "the branches out": (told["branches_out"], out),
+            "every CV-RMSE": (told["cv_rmse_by_branch"], [today[n]["cv_rmse"] for n in sorted(today)]),
+            "out in the records": ([n for n in sorted(today) if today[n]["out"]], out),
+            "the rows carried on": (hashlib.sha256(carried[day]).hexdigest(), today[tied[0]]["rows_sha256"])}
+        mismatches += [f"day {day}: {what}" for what, (one, other) in looked_at.items() if one != other]
+    return {"days": len(reported), "days_with_a_tie": tied_days, "mismatches": mismatches}
+
+
 def stage_result(found: Mapping, days: Sequence[Mapping], lane_3: Sequence[float]) -> dict:
     """Everything PREREG.md says is reported about a stage."""
     each, fates, picked = [], collections.Counter(), collections.Counter()
@@ -500,15 +542,17 @@ def run_stage(stage: str, name: str, lane_1: Mapping, make: Callable = january,
     straight = harness.run(hs.DailySettings([settings[n - 1] for n in numbers], numbers, parameters),
                            FOLDER / f"{name}_straight.jsonl", start=lambda: env)
     found = month(path, lane_1)
+    result = stage_result(found, days, month(official(3)[0], lane_1)["daily_cv_rmse"])
+    again = choices_again(path, result["days"])
     proofs = {"starting_states_unchanged": True, "chosen_state_held_by_every_process": True,
               "ties_on_the_last_day": True, "straight_through_rows_are_the_same": split(straight["path"])[1] == split(path)[1],
-              "numbers_as_recorded": as_recorded(found, days)}
+              "numbers_as_recorded": as_recorded(found, days),
+              "choices_the_same_when_worked_out_again": not again["mismatches"]}
     logs = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (
         path, path.with_suffix(".branches.jsonl"), straight["path"])}
     if not all(proofs.values()):
-        return {"counts": False, "proofs": proofs, "log_sha256": logs}
-    lane_3 = month(official(3)[0], lane_1)
-    return {"counts": True, "proofs": proofs, "log_sha256": logs, **stage_result(found, days, lane_3["daily_cv_rmse"])}
+        return {"counts": False, "proofs": proofs, "choices_again": again, "log_sha256": logs}
+    return {"counts": True, "proofs": proofs, "choices_again": again, "log_sha256": logs, **result}
 
 
 def one_fixed(task: tuple) -> dict:

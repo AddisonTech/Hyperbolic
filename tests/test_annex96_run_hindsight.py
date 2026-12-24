@@ -52,7 +52,8 @@ def test_the_forced_run_is_lane_3s_log_and_gives_the_same_one_after_another(ran)
 
 def test_the_stage_counts_and_its_schedule_run_straight_through_gives_its_rows(ran):
     result = ran["result"]
-    assert result["counts"] and all(result["proofs"].values()) and len(result["proofs"]) == 5
+    assert result["counts"] and all(result["proofs"].values()) and len(result["proofs"]) == 6
+    assert result["choices_again"]["days"] == 3 and result["choices_again"]["mismatches"] == []
     days = result["days"]
     assert sum(result["setting_53_days"].values()) == len(days) == 3
     assert any(d["chosen"] != 1 for d in days)  # so another branch than lane 3's was carried on
@@ -163,6 +164,102 @@ def test_an_error_in_a_process_ends_the_run_with_its_reason():
     with pytest.raises(RuntimeError, match="no homes today"):
         team.__enter__()
     assert not any(p.is_alive() for p in team.processes)
+
+
+# The second look at every choice
+
+def on_disk(folder, days, carried):
+    """A log of one home and its branch records. `days`: each day's (CV-RMSE, extra hours) by branch."""
+    path, texts = folder / "s.jsonl", {}
+    with open(folder / "s.branches.jsonl", "w") as file:
+        file.write("{}\n")
+        for d, branches in enumerate(days, 1):
+            steps = [*hs.decision_steps(d), *([24 * d - 1] if d == len(days) else [])]
+            for n, (cv, extra) in enumerate(branches, 1):
+                text = texts[d, n] = "".join(f"[{t},{n}]\n[{t}]\n" for t in steps)
+                file.write(json.dumps({"day": d, "branch": n, "cv_rmse": cv, "extra_hours": {"a": extra, "b": -3},
+                                       "out": extra > 7, "rows_sha256": hashlib.sha256(text.encode()).hexdigest()})
+                           + "\n")
+    path.write_bytes((json.dumps({"homes": ["a"], "steps": 24 * len(days)}) + "\n" + "".join(
+        texts[d, n] for d, n in enumerate(carried, 1))).encode())
+    return path
+
+
+def told(days, chosen, rule_4=()):
+    return [{"day": d, "chosen": n, "cv_rmse": branches[n - 1][0], "rule_4_used": d in rule_4,
+             "branches_out": [i for i, (_, extra) in enumerate(branches, 1) if extra > 7],
+             "cv_rmse_by_branch": [cv for cv, _ in branches]} for d, (branches, n) in enumerate(zip(days, chosen), 1)]
+
+
+FOUR_DAYS = [[(5.0, 0), (4.0, 0), (4.5, 0)],  # the lowest
+             [(5.0, 7), (4.0, 8), (4.5, 0)],  # the lowest is out
+             [(4.0, 0), (4.0, 0), (9.0, 0)],  # a tie
+             [(3.0, 9), (6.0, 8), (5.0, 8)]]  # all out: fewest hours, then the lowest
+RIGHT = [2, 3, 1, 3]
+
+
+def test_the_second_look_agrees_with_the_right_choices_and_with_choose(tmp_path):
+    found = tool.choices_again(on_disk(tmp_path, FOUR_DAYS, RIGHT), told(FOUR_DAYS, RIGHT, [4]))
+    assert found == {"days": 4, "days_with_a_tie": [3], "mismatches": []}
+    for branches, right in zip(FOUR_DAYS, RIGHT):
+        assert hs.choose([{"branch": n, "cv_rmse": cv, "worst_extra_hours": extra, "out": extra > 7}
+                          for n, (cv, extra) in enumerate(branches, 1)])[0] == right
+
+
+@pytest.mark.parametrize("day, wrong", [(1, 1), (1, 3), (2, 2), (2, 1), (3, 2), (4, 1), (4, 2)])
+def test_a_wrong_choice_is_found_whichever_rule_it_breaks(tmp_path, day, wrong):
+    chosen = [wrong if d == day else n for d, n in enumerate(RIGHT, 1)]
+    found = tool.choices_again(on_disk(tmp_path, FOUR_DAYS, chosen), told(FOUR_DAYS, chosen, [4]))["mismatches"]
+    assert f"day {day}: the branch chosen" in found and f"day {day}: the rows carried on" in found
+    assert all(m.startswith(f"day {day}:") for m in found)
+
+
+def test_the_right_choice_with_another_branch_carried_on_or_misreported_is_found(tmp_path):
+    path = on_disk(tmp_path, FOUR_DAYS, [2, 3, 2, 3])
+    assert tool.choices_again(path, told(FOUR_DAYS, RIGHT, [4]))["mismatches"] == ["day 3: the rows carried on"]
+    path = on_disk(tmp_path, FOUR_DAYS, RIGHT)
+    assert tool.choices_again(path, told(FOUR_DAYS, RIGHT))["mismatches"] == ["day 4: rule 4"]
+    report = told(FOUR_DAYS, RIGHT, [4])
+    report[1]["branches_out"] = []
+    report[2]["cv_rmse_by_branch"][2] = float(np.nextafter(9.0, 0))
+    assert tool.choices_again(path, report)["mismatches"] == ["day 2: the branches out", "day 3: every CV-RMSE"]
+    assert tool.choices_again(path, report[:3])["mismatches"] == ["the days are not the same"]
+
+
+@pytest.mark.parametrize("wrong", [False, True])
+def test_a_stage_with_a_wrong_choice_does_not_count(ran, tmp_path, monkeypatch, wrong):
+    class OneAnswer(FakeTeam):
+        facts = None
+
+        def __init__(self, *a):
+            super().__init__(tie=True)
+
+        def __enter__(self): return self
+        def __exit__(self, *a): ...
+
+        def all_of(self, day, settings):
+            played = super().all_of(day, settings)
+            for n, p in enumerate(played, 1):
+                p["rows"] = "".join(f"[{n}]\n[0]\n" for _ in range(24 if day == 2 else 23)) + "[1]\n[0]\n" * (day == 2)
+                p["record"].update(rows_sha256=hashlib.sha256(p["rows"].encode()).hexdigest(), worst_home="a",
+                                   homes_held_by_margins=0, homes_held_by_surprise=0, solve_status={})
+            return played
+
+    monkeypatch.setattr(tool, "Team", OneAnswer)
+    monkeypatch.setattr(tool, "FOLDER", tmp_path)
+    monkeypatch.setattr(tool.hs, "branches", lambda stage: SIX[:3])
+    monkeypatch.setattr(tool, "header_for", lambda *a: {"homes": ["a"], "steps": 48})
+    monkeypatch.setattr(tool, "official", lambda lane: ran["official"])
+    monkeypatch.setattr(tool, "month", lambda *a: {"daily_cv_rmse": [5.0, 5.0], "deciding_number": 5.0,
+                                                   "comfort_condition_met": True, "worst_extra_hours": 0})
+    monkeypatch.setattr(tool, "as_recorded", lambda *a: True)
+    monkeypatch.setattr(harness, "run", lambda controller, path, start: {"path": tmp_path / "s.jsonl"})
+    if wrong:
+        monkeypatch.setattr(tool.hs, "choose", lambda records: (2, False))  # a tie that has to go to branch 1
+    result = tool.run_stage("A", "s", LANE_1, lambda: (None, made_up.parameters()), 1)
+    assert result["counts"] is not wrong and ("passes" in result) is not wrong
+    if wrong:
+        assert "day 1: the branch chosen" in result["choices_again"]["mismatches"]
 
 
 # The order of things
