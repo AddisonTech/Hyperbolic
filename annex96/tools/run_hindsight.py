@@ -18,8 +18,15 @@ fixed  The stage's other settings, each for the whole month and with the stage's
 
 Each command needs a clean tree, and its record has to be committed before the next one. Logs go to annex96_runs in the
 home folder, under hindsight, with the commit in their names. Nothing is ever overwritten: a run that was broken off
-leaves its log, and has to be moved away by hand before the same commit can make it again. A stage that counts is never
-run again, and one that does not is not run again with the same code.
+leaves its log, and has to be moved away by hand before the same commit can make it again. A stage that does not count
+is not run again with the same code. Stage B needs stage A to count with the same code.
+
+A stage that counts is run again only after a code correction, starting with its proofs and with the reason written out:
+
+    python annex96/tools/run_hindsight.py prove A --again "what was wrong and what was corrected"
+
+The reason is saved. Everything the stage had is kept under "earlier" and marked as no longer counting. If it is stage
+A, so is everything of stage B, and lane 4's list.
 
 Seven processes each hold the state that carries over. A process copies it, runs one branch on the copy and throws the
 copy away. Once a day's branch is chosen, every process follows it, and then has to hold the state that the branch ended
@@ -386,17 +393,48 @@ def save(content: Mapping) -> None:
     beside.replace(OUTPUT)
 
 
-def allowed(content: Mapping, what: str, stage: str, code: str) -> None:
-    """Stops unless this may be run now."""
+def set_aside(content: Mapping, stage: str, reason: str, origin: Mapping) -> dict:
+    """The content once a stage that counted is to be run again: nothing is deleted, and nothing that depended on it
+    counts any more. That is all the stage had and, for stage A, all that stage B had. Lane 4's list needs both."""
+    why = {"reason": reason, "stage_run_again": stage, **origin}
+    stages = dict(content["stages"])
+    for name in ("A", "B") if stage == "A" else ("B",):
+        if name not in stages:
+            continue
+        own, moved = dict(stages[name]), []
+        for what in ("proofs", "result", "fixed"):
+            if what in own:
+                moved.append({what: own.pop(what), "no_longer_counts": why})
+        stages[name] = {**own, "earlier": [*own.get("earlier", []), *moved]}
+    out = {**content, "stages": stages, "run_again": [*content.get("run_again", []), why]}
+    if "lane_4_list" in out:
+        out["earlier_lane_4_lists"] = [*out.get("earlier_lane_4_lists", []),
+                                       {"lane_4_list": out.pop("lane_4_list"), "no_longer_counts": why}]
+    return out
+
+
+def allowed(content: Mapping, what: str, stage: str, code: str, again: str | None = None) -> None:
+    """Stops unless this may be run now. `again`: the reason given for running a stage that counts again."""
     stages = content.get("stages", {})
     a, own = stages.get("A", {}).get("result", {}), stages.get(stage, {})
     result = own.get("result", {})
-    if what in ("prove", "stage") and result.get("counts"):
-        raise SystemExit(f"stage {stage} has been run")
+    if again is not None:
+        if what != "prove":
+            raise SystemExit("--again goes with prove. The stage follows once its proofs have passed")
+        if not again.strip():
+            raise SystemExit("--again needs a written reason")
+        if not result.get("counts"):
+            raise SystemExit(f"stage {stage} has no result that counts, so there is nothing to run again")
+        if result.get("code_sha256") == code:
+            raise SystemExit(f"stage {stage} is run again only after a code correction, and the code is the same")
+    elif what in ("prove", "stage") and result.get("counts"):
+        raise SystemExit(f"stage {stage} has been run. After a code correction: prove {stage} --again \"the reason\"")
     if what == "stage" and result and result.get("code_sha256") == code:
         raise SystemExit(f"stage {stage} did not count with this code")
     if stage == "B" and not a.get("counts"):
         raise SystemExit("stage A comes first, and has to count")
+    if stage == "B" and a.get("code_sha256") != code:
+        raise SystemExit("stage A was run with other code. Stage B needs both to be run with the same")
     if what == "stage" and not (own.get("proofs", {}).get("passed") is True
                                 and own["proofs"].get("code_sha256") == code):
         raise SystemExit(f"stage {stage} does not run before its proofs have passed with this code")
@@ -561,13 +599,14 @@ def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("what", choices=("prove", "stage", "fixed"))
     parser.add_argument("stage", choices=tuple(hs.STAGES))
+    parser.add_argument("--again", metavar="REASON", help="run a stage that counts again, after a code correction")
     args = parser.parse_args(arguments)
     commit, clean = harness.code_state()
     if not clean:
         raise SystemExit("commit first")
     content = json.loads(OUTPUT.read_text()) if OUTPUT.exists() else {}
     code = code_hash(CODE)
-    allowed(content, args.what, args.stage, code)
+    allowed(content, args.what, args.stage, code, args.again)
     lane_1 = hs.outside_to_date(harness.read_log(official(1)[0])["run"].indoor_c)
     if month(official(3)[0], lane_1)["deciding_number"] != hs.LANE_3:
         raise SystemExit("lane 3's official log does not give its recorded deciding number")
@@ -579,6 +618,10 @@ def main(arguments: list[str] | None = None) -> int:
         found, good, where = prove(args.stage, name, lane_1), "passed", "proofs"
     else:
         found, good, where = run_stage(args.stage, name, lane_1), "counts", "result"
+    if harness.code_state()[1] is not True or code_hash(CODE) != code:
+        found = {good: False, "stopped": "the code or the tree changed while it ran"}
+    if args.again is not None:
+        content = set_aside(content, args.stage, args.again.strip(), origin)
     content = kept(content, args.stage, where, {**found, **origin})
     results = {s: content["stages"].get(s, {}).get("result", {}) for s in hs.STAGES}
     if all(r.get("counts") for r in results.values()):

@@ -182,6 +182,10 @@ def done(counts=True, passes=False, code="c"):
     ({"A": {**done(), "fixed": {}}}, "fixed", "A", "have been made"),
     ({"A": done(), "B": done(passes=True)}, "fixed", "B", "of stage A come first"),
     ({"A": done(code="old")}, "fixed", "A", "was run with other code"),
+    ({"A": done(code="old")}, "prove", "A", "has been run"), ({"A": done(code="old")}, "stage", "A", "has been run"),
+    ({"A": done(code="old")}, "prove", "B", "stage A was run with other code"),
+    ({"A": done(code="old"), "B": {"proofs": done()["proofs"]}}, "stage", "B", "stage A was run with other code"),
+    ({"A": {**done(code="old"), "fixed": {}}, "B": done(passes=True)}, "fixed", "B", "stage A was run with other code"),
     ({"A": {}}, "fixed", "A", "come after the stage"), ({"A": done(), "B": done()}, "fixed", "B", "only made if"),
     ({"A": done(passes=True), "B": done(passes=True)}, "fixed", "B", "only made if")])
 def test_what_may_not_be_run_yet(stages, what, stage, reason):
@@ -195,6 +199,78 @@ def test_what_may_not_be_run_yet(stages, what, stage, reason):
     ({"A": {**done(), "fixed": {}}, "B": done(passes=True)}, "fixed", "B")])
 def test_what_may_be_run(stages, what, stage):
     tool.allowed({"stages": stages}, what, stage, "c")
+
+
+@pytest.mark.parametrize("stages, what, stage, again, reason", [
+    ({"A": done()}, "prove", "A", "a reason", "the code is the same"),
+    ({"A": done(code="old")}, "prove", "A", "  ", "needs a written reason"),
+    ({"A": done(code="old")}, "stage", "A", "a reason", "goes with prove"),
+    ({"A": done(code="old")}, "fixed", "A", "a reason", "goes with prove"),
+    ({}, "prove", "A", "a reason", "nothing to run again"),
+    ({"A": done(counts=False, code="old")}, "prove", "A", "a reason", "nothing to run again"),
+    ({"A": done(code="old"), "B": done(code="old")}, "prove", "B", "a reason", "stage A was run with other code")])
+def test_what_running_again_needs(stages, what, stage, again, reason):
+    with pytest.raises(SystemExit, match=reason):
+        tool.allowed({"stages": stages}, what, stage, "c", again)
+
+
+def commands(monkeypatch, tmp_path, code):
+    """The command line with everything that takes long replaced. `code` holds the hash the files have at the moment."""
+    monkeypatch.setattr(tool, "OUTPUT", tmp_path / "out.json")
+    monkeypatch.setattr(harness, "code_state", lambda: ("1" * 40, True))
+    monkeypatch.setattr(tool, "code_hash", lambda files: code[0])
+    monkeypatch.setattr(tool, "official", lambda lane: (lane, ""))
+    monkeypatch.setattr(harness, "read_log", lambda path: {"run": harness.scorer.Run({}, {}, {}, {}, {})})
+    monkeypatch.setattr(tool, "month", lambda path, lane_1: {"deciding_number": hs.LANE_3})
+    monkeypatch.setattr(tool, "prove", lambda *a: {"passed": True})
+    monkeypatch.setattr(tool, "run_stage", lambda stage, *a: {"counts": True, "passes": stage == "B", "days": []})
+    monkeypatch.setattr(tool, "fixed", lambda stage, commit, code, lane_1, content: tool.kept(
+        content, stage, "fixed", {"runs": []}))
+    return lambda: json.loads((tmp_path / "out.json").read_text())
+
+
+def test_after_a_code_correction_everything_is_kept_and_nothing_that_depended_on_it_counts(monkeypatch, tmp_path):
+    code = ["first"]
+    read = commands(monkeypatch, tmp_path, code)
+    for line in ("prove A", "stage A", "fixed A", "prove B", "stage B", "fixed B"):
+        assert tool.main(line.split()) == 0
+    before = read()
+    assert before["lane_4_list"][-1] == "surprise_c"
+    code[0] = "corrected"
+    for line in ("prove A", "stage A", "fixed A", "prove B", "stage B"):
+        with pytest.raises(SystemExit):
+            tool.main(line.split())
+    assert read() == before
+    assert tool.main(["prove", "A", "--again", " a wrong hour was read "]) == 0
+    after = read()
+    why = after["run_again"][0]
+    assert why == {"reason": "a wrong hour was read", "stage_run_again": "A", "code_commit": "1" * 40,
+                   "code_sha256": "corrected"}
+    for stage in "AB":
+        assert after["stages"][stage]["earlier"] == [
+            {what: before["stages"][stage][what], "no_longer_counts": why} for what in ("proofs", "result", "fixed")]
+        assert "result" not in after["stages"][stage] and "fixed" not in after["stages"][stage]
+    assert "lane_4_list" not in after and after["earlier_lane_4_lists"] == [
+        {"lane_4_list": before["lane_4_list"], "no_longer_counts": why}]
+    with pytest.raises(SystemExit, match="stage A comes first"):
+        tool.main(["prove", "B"])
+    assert tool.main(["stage", "A"]) == 0 and tool.main(["prove", "B"]) == 0
+    assert read()["stages"]["A"]["result"]["code_sha256"] == "corrected"
+
+
+def test_code_that_changes_while_a_stage_runs_makes_it_not_count(monkeypatch, tmp_path):
+    code = ["first"]
+    read = commands(monkeypatch, tmp_path, code)
+    assert tool.main(["prove", "A"]) == 0
+
+    def run_stage(*a):
+        code[0] = "changed"
+        return {"counts": True, "passes": True}
+
+    monkeypatch.setattr(tool, "run_stage", run_stage)
+    assert tool.main(["stage", "A"]) == 1
+    result = read()["stages"]["A"]["result"]
+    assert result["counts"] is False and "changed while it ran" in result["stopped"] and "passes" not in result
 
 
 def test_nothing_is_started_from_a_tree_that_is_not_clean(monkeypatch):
