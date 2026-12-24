@@ -465,3 +465,101 @@ The entry above says that temperature, charge and battery electricity were the s
 - The hashes of the first part's logs are now written in the tool, where the results file cannot overwrite them. The logs are the same ones as before. The replay was run again: 0.0 in all 25 homes and 744 hours, for both lanes.
 
 The two records that the new ones replaced are kept in `lane5_proof.json` under `earlier`. All earlier logs are kept.
+
+### 2026-12-24: January hindsight diagnostic, declared before it is run
+
+Written before any part of it was run. It measures how much room daily changes to lane 3's settings have on January. **It is not a lane.** It changes no lane result, no frozen setting, no gate and no winning rule, and lane 3 stays frozen at setting 53 whatever it shows. Its only use is to decide which settings go on lane 4's registered list, by the rule below.
+
+#### What is run
+
+- Each day, every candidate setting is run for that day from the same starting state. One is chosen, its state carries into the next day, and the rest are thrown away.
+- What carries over: the simulator with all its homes, the thermostat with its running sum, the last observations, and lane 3's whole state, including the day's gaps, the previous plan and the homes held by a surprise. A surprise hold is never cleared.
+- Inside a branch the controller is lane 3 exactly: its models, forecasts, error sizes and safeguards. The optimizer is given no real future. The only hindsight is in choosing between branches after the day has been seen.
+- **The boundary.** Steps count from 0. Day D's setting is used from step 24D-25, whose action lands in the day's first hour and at which its target is released, through step 24D-2. For day 1 that is steps 0 to 22.
+- **Surprises at the boundary.** At step 24D-25 the controller is shown the last hour of day D-1. So day D's `surprise_c` judges that hour, and day D's own last hour is judged by the setting of day D+1. Earlier hours are never judged again.
+- **Stage A, 27 branches:** `heat_price` 0.03, 0.01, 0.06 by `stored_value` 0, 0.03, 0.08 by `tomorrow_weight` 1.0, 0.5, 0.25. `margin_high` stays at 0.5, `margin_low` at 1.5 and `surprise_c` at 5.
+- **Stage B, 81 branches:** stage A's list with `surprise_c` at 5, then 8, then 3.
+- **Branch order:** as listed, with `heat_price` changing slowest and `tomorrow_weight` fastest within each value of `surprise_c`. Branch 1 is setting 53, in every day of both stages.
+- **Both stages are run whatever stage A shows.** There is a review between them, for correctness only. Nothing about stage B changes because of stage A's result. If the review finds an error, the error, its correction and whatever is run again are written down here.
+
+#### How a day's branch is chosen
+
+1. For each home: its hours outside 20 to 24 C from hour 0 through the end of the day, less lane 1's for the same home and hours, from lane 1's official log. A branch is out if any home is more than 7 over.
+2. Among the rest, the lowest CV-RMSE for that day wins, compared unrounded.
+3. An exact tie goes to the first in the branch order, so to setting 53 if it is among the tied.
+4. If every branch is out: the one whose worst home is over by the fewest hours, then the lowest CV-RMSE for the day, then rule 3. The day is marked and the run goes on.
+
+#### Proofs, before either stage counts
+
+All of them are made in full for each stage, with that stage's branches.
+
+- **Forced run.** Setting 53 is chosen every day while every other branch is still run and thrown away. Every row has to be the same as in lane 3's official log. That log's hash covers its first line, which names the commit it was run from. So the new rows are hashed under the official first line, and the hash has to be the one in `january_results.json`. The other fields of the first line that should agree are compared one by one.
+- **The comfort rule on a known path.** Lane 3's own official run is out under rule 1 on days 22 and 23, when home 88386 has 8 extra hours to date. The forced run has to show setting 53 as out on exactly those two days and on no other.
+- **Day 31.** Every target in view is released on that day, so `tomorrow_weight` can have no effect. Branches that differ only in `tomorrow_weight` have to tie exactly on day 31, in the forced run and in the stage.
+- **Starting state.** Its fingerprint, and that of the random states, is the same before the day's branches are run and after they are thrown away, every day and in every process, in the forced run and in the stage.
+- **At the same time or one after another.** The forced run's branches are run again one after another, in processes that carry lane 3 from hour 0 and are handed nothing. Every branch has to give the same rows on every day.
+- **The chosen schedule.** After a stage, its daily settings are run once from start to finish through the unchanged harness, with no copying. The rows have to be the same as the stage's.
+- If any proof fails, the stage does not count, it neither passes nor fails, and work stops. The branch scores of the forced run are kept in its log and are not a finding.
+
+#### The rule for lane 4's list of settings
+
+It decides that list and nothing else. It is not a new spending gate and it changes no winning rule.
+
+**A stage passes** if its deciding number is more than 5 percent below lane 3's 11.439599024245714, compared unrounded, and it meets the registered monthly comfort condition. The deciding number has to be **below 10.867619073033428**.
+
+| Stage A | Stage B | Lane 4's list |
+|---|---|---|
+| passes | either way | `heat_price`, `stored_value`, `tomorrow_weight` |
+| fails | passes | `heat_price`, `stored_value`, `tomorrow_weight`, `surprise_c` |
+| fails | fails | `heat_price`, `stored_value`, `tomorrow_weight` |
+
+- If neither passes, lane 4 goes ahead under the original spending gate, with this diagnostic's limits written down beside it.
+- So the three settings are on the list in every case. What the diagnostic decides is whether `surprise_c` joins them.
+- If stage A passes, stage B is reported and does not change the list.
+
+#### Fixed runs, for reference only
+
+- After stage A, its other settings are each run as one fixed setting for the whole month, through the unchanged harness. Two of the 27 were run in tuning, settings 22 and 53, so that is 25 runs.
+- If stage A fails and stage B passes, the same is done for the rest of stage B's 81. Of those 54, three were run in tuning, settings 21, 23 and 44, so that is 51 runs. Otherwise they are not run.
+- They show how much of a stage's gain one better fixed setting would give without any daily change.
+- **The best one is reported twice,** among all of a stage's settings, those already run in tuning included:
+  - the lowest deciding number among those that meet the registered monthly comfort condition
+  - the lowest deciding number among those that are never out under rule 1, at the end of any of the 31 days. This is the comfort rule to date that the stages use. If none qualifies, that is reported
+- **None of them can ever become lane 3's setting.** They are not tuning, do not count among lane 3's 60 runs, are not added to `lane3_tuning.json`, and change neither the result of a stage nor lane 4's list. Every one is reported.
+
+#### What is reported
+
+- For each day: the setting chosen, its CV-RMSE beside lane 3's, every branch's CV-RMSE and whether it was out, the worst home's extra hours to date, homes held by margins and by surprise, and whether rule 4 was used.
+- For the month: the deciding number, its change in percent against lane 3's, whether the stage passes, days better than lane 3 out of 31, how often each setting was chosen, days rule 4 was used, and the comfort condition by the registered monthly rule.
+- What happened to setting 53, in counts that add up to 31 days:
+  - chosen
+  - lost on tracking: not out, but another branch had a lower CV-RMSE
+  - out under the comfort rule, while at least one other branch was not
+  - every branch out, and another one chosen by rule 4
+- For the days it was out, also whether its CV-RMSE was lower than the chosen branch's.
+- The fixed runs: each one's deciding number, its comfort condition for the month and the days it was out under rule 1, beside the stage's.
+
+#### Known before it was run
+
+- Lane 3's own official run meets the registered comfort condition, which counts the whole month, although it is out under rule 1 on two days.
+- The five settings already run in tuning, all for the whole month:
+
+| Setting | `surprise_c` | `heat_price` | `stored_value` | `tomorrow_weight` | Deciding number | Comfort condition |
+|---|---|---|---|---|---|---|
+| 53 | 5 | 0.03 | 0 | 1.0 | 11.44 | met |
+| 22 | 5 | 0.01 | 0.03 | 0.5 | 11.59 | not met |
+| 21 | 3 | 0.06 | 0.03 | 1.0 | 14.64 | met |
+| 23 | 8 | 0.03 | 0.03 | 0.25 | 11.59 | not met |
+| 44 | 8 | 0.06 | 0.08 | 0.5 | 11.89 | not met |
+
+- On day 31 rule 1 is the same as the registered monthly condition. So a stage can fail on comfort only if rule 4 is used on that day.
+- Lowering `surprise_c` partway through the month can only add homes that are held, and they stay held. Raising it later releases none. So stage B can end worse than stage A although it has more to choose from.
+
+#### What it cannot show
+
+- It is a greedy choice made in hindsight. It is evidence of what daily changes to these settings can reach. It is not an upper bound, since a choice that gives up today to help tomorrow is never tried. So a stage that fails does not show that there is no room.
+- The best of many branches, picked after the day is known, is partly luck. A controller that has to choose beforehand cannot count on the same gain. So a stage that passes does not show that lane 4 will win.
+- A gain does not have to come from changing settings from day to day. One other fixed setting could give part of it. The fixed runs measure that for the settings they cover.
+- Rule 1 is stricter than the registered comfort condition, which counts the whole month. Later days could have made up for earlier hours.
+- The 5 percent here decides lane 4's list and nothing else. The registered margin for lane 4 is 5 percent or lane 4's January spread, whichever is larger.
+- It speaks to a daily schedule only, and to January, the month lane 3 was tuned on.
