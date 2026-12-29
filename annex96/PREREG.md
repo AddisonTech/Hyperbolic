@@ -817,7 +817,7 @@ Not included:
 - any number from another lane's run of the same month, lane 1's or lane 3's
 - any table of January results, from fixed runs or hindsight choices
 
-Homes are named by number, in the simulator's order. The advisor cannot see lane 1's results. Hours below 20 C and above 24 C are observed signals of risk. They are not the registered comfort condition, which is applied against lane 1 after the run.
+Homes are numbered 1 to 25, in the simulator's order. The dataset's own home numbers are not given. The advisor cannot see lane 1's results. Hours below 20 C and above 24 C are observed signals of risk. They are not the registered comfort condition, which is applied against lane 1 after the run.
 
 History starts empty in every run. Nothing passes between development runs, measurement runs or months.
 
@@ -848,12 +848,15 @@ Only the guidance differs.
 - The model call is made by a separate caller process. It is sent only the prompt text, the input block and the fixed model settings. It returns only the reply and the usage the provider reports.
 - The run's own process keeps its network closed, as in lanes 1 to 3. It never holds the API key.
 - The caller reads the key from its own environment. The key is never written to a log, a record or the repository.
+- The run is started with the key removed from its environment, so the key reaches the caller by a route that does not pass through the run.
+- The caller starts with an explicitly restricted environment containing only its credential and required operating system variables. Automatic use of environment proxy settings and user authentication files is disabled. TLS certificate verification remains enabled.
 - The caller uses only packages already listed in `environment.txt`. No provider client library is used.
 - The run's process applies the 120 second limit to the caller and checks the reply. Only a valid branch number reaches the controller.
 
 #### Records
 
 - The hourly log is written exactly as lane 3 writes it, with the AI columns left empty, so it can be compared by whole rows.
+- The model identifier and the inference settings are written in the settings field of the hourly log's first line and in the advisor's log. The rows are compared whole. The fields of the first line are compared one by one, except lane, run, official, code_commit, clean_tree and settings, which may differ.
 - The advisor has its own log, recording every scheduled decision, every attempted call, every retry, and every fallback, including decisions where no call was made.
 - Each record holds the run, the day and the decision step; the prompt number and hash; the full input block and its hash; the reply as received, if there was one; whether it was valid, and if not, why; the branch used and the reason given; tokens in and out as reported; the cost charged; and what is left under the cap and the reserve.
 - The logged hash covers the exact serialized input block delivered to the caller.
@@ -918,7 +921,7 @@ All of them are required before the first paid call.
 - The advisor cannot change anything but the three settings.
 - Every decision, retry, fallback and cost is recorded, and the cap and the reserve are enforced before every attempt.
 - **The information boundary holds.** Using January data and synthetic test fixtures only, changes to unavailable future observations, synthetic holdout rows and other lanes' results cannot change the advisor's input at decision time. Registered forecasts and released targets remain available. No actual holdout data is touched.
-- **The caller's interface is limited.** The caller is sent only the prompt text, the input block and the fixed model settings, and the bytes it is sent match the logged input block. Its code opens no file, reads nothing from its environment but the key, and imports nothing from the simulator or the harness. A test checks each of these.
+- **The caller's interface is limited.** The caller is sent only the prompt text, the input block and the fixed model settings, and the bytes it is sent match the logged input block. Its code opens no file, reads nothing from its environment but the key, and imports nothing from the simulator or the harness. A test checks each of these. This proof covers the caller's own file. It does not cover Python or the HTTP package, which open their own module and certificate files.
 
 #### Locked later
 
@@ -936,3 +939,4 @@ Lanes 1, 2, 3 and 5, the winning rule, the margin, the spending gate and Februar
 - If lane 4 does not win, that shows this advisor design on these three settings did not. It does not show that a language model cannot help.
 - Hours above 24 C and below 20 C are signals the advisor can see. They are not a substitute for the registered comfort condition.
 - The caller runs under the same account as the run. Its isolation rests on its interface and its code, not on the operating system.
+- The run's network is closed inside its own Python process. That does not reach the caller, and it is not a firewall.
