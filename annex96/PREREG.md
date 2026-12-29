@@ -940,3 +940,135 @@ Lanes 1, 2, 3 and 5, the winning rule, the margin, the spending gate and Februar
 - Hours above 24 C and below 20 C are signals the advisor can see. They are not a substitute for the registered comfort condition.
 - The caller runs under the same account as the run. Its isolation rests on its interface and its code, not on the operating system.
 - The run's network is closed inside its own Python process. That does not reach the caller, and it is not a firewall.
+
+### 2026-12-29: Lane 4, offline harness and stand in proof
+
+This is the record of lane 4's offline harness and of the proofs made with a stand in, which is no model. No model was called and nothing was spent.
+
+#### The code
+
+Commit `9be276b180cb781f282450001e62bc70ff3095b5`.
+
+- **Six files under `annex96`:** `lane4.py`, `lane4_advisor.py`, `lane4_input.py`, `lane4_spending.py`, `lane4_stand_in.py` and `tools/run_lane4.py`.
+- **Five test files under `tests`, with 188 tests:** `test_annex96_lane4.py` (32), `test_annex96_lane4_advisor.py` (91), `test_annex96_lane4_input.py` (24), `test_annex96_lane4_spending.py` (28) and `test_annex96_run_lane4.py` (13). They share the made up homes and callers in `annex96_lane4_fakes.py`.
+- No existing file was changed.
+- The real caller is not written yet.
+
+#### The registered proof: branch 1 reproduces lane 3's official January log
+
+**Passed.** It was run once, on 2026-12-29, from that commit on a clean tree, with `against_the_official_log()` as it is. It took 5 minutes and 57 seconds.
+
+- **Rows.** All 19,344 hourly data rows are byte for byte identical to those of lane 3's official log.
+- **Hashes.** The rows are identical. The two complete files have different hashes, because their first lines differ in the permitted fields.
+
+| What is hashed | SHA-256 |
+|---|---|
+| The proof's own hourly log, as a file | `b5ccebba39e5f82e99e61c047337430ef2681726b08a0b89a1d40ea5861c9084` |
+| The proof's rows under the official log's first line | `7e403127ed30e354f0691eac429d76e00da6ec618f1ef9a5a01223f52961f297` |
+| Lane 3's official log, as a file | `7e403127ed30e354f0691eac429d76e00da6ec618f1ef9a5a01223f52961f297` |
+
+- **First line.** Both have the same 17 fields. The 11 outside the permitted six are identical. The six:
+
+| Field | Official log | Proof |
+|---|---|---|
+| `lane` | 3 | `not_a_lane_stand_in_advisor` |
+| `run` | 1 | 1, the same |
+| `official` | true | false |
+| `code_commit` | `fa224b317e19da9b325accde2567a87a49907f69` | `9be276b180cb781f282450001e62bc70ff3095b5` |
+| `clean_tree` | true | true, the same |
+| `settings` | lane 3's frozen settings | the settings the advisor cannot change, and the stand in's description |
+
+- **Inside `settings`:**
+  - the same in both: `margin_high` 0.5, `margin_low` 1.5, `surprise_c` 5.0 and `batteries_only` false
+  - only in the official log: `heat_price` 0.03, `stored_value` 0.0 and `tomorrow_weight` 1.0
+  - only in the proof: `model` `stand_in_not_a_model`, `inference` empty, `prompt` 0, `prompt_sha256` `34b98564bad156ec97a75c82e64c044220915cbf329f512b90a388cfce49ace4`, `time_limit_seconds` 120, `run_kind` `development`, `run_number` 1, `stand_in` true and `stand_in_answers` with the one answer 1
+- **Decisions.** 31, at step 0 and every 24 steps from 23 to 719. 31 calls and 31 valid replies. 0 retries, 0 invalid replies, 0 timeouts, 0 refused attempts and 0 fallbacks. The advisor's log has 62 records after its first line, one call and one decision for each day. The controller was called for a decision 743 times, at steps 0 to 742.
+- **Bytes.** For all 31 calls, the bytes the stand in received match the logged input block.
+- **Money.** 0.0465 dollars for this proof alone. It is simulated, with a made up maximum and made up prices. Nothing real was spent and no paid ledger exists.
+
+#### What the proof establishes and what it does not
+
+- It establishes that the whole advisory layer changes nothing in the simulation when branch 1 is chosen on every day of January.
+- It establishes nothing about whether a language model improves performance, and nothing about February.
+
+#### The seven proofs
+
+These are the proofs listed under "Proofs with a stand in model" in the design entry, in that order. The test files are under `tests`.
+
+| Proof | Status | Where it is shown |
+|---|---|---|
+| Branch 1 on every day reproduces lane 3's official January log | shown | the run above, and `test_annex96_run_lane4.py` on made up homes |
+| Every kind of invalid reply is rejected | shown | `test_annex96_lane4_advisor.py` |
+| Missing, malformed and timed out replies trigger the retry and the fallback | shown | `test_annex96_lane4_advisor.py` and `test_annex96_lane4.py` |
+| The advisor cannot change anything but the three settings | shown | `test_annex96_lane4.py` |
+| Every decision, retry, fallback and cost is recorded, and the cap and the reserve are enforced before every attempt | shown | `test_annex96_lane4_advisor.py` and `test_annex96_lane4_spending.py` |
+| The information boundary holds | shown | `test_annex96_lane4_input.py` and `test_annex96_lane4.py` |
+| The caller's interface is limited | **shown only in part** | `test_annex96_lane4_advisor.py` and the run above |
+
+**The proof about the caller's interface is shown only in part.** The tests show that the request contains only the prompt text, the input block, the fixed model settings and the lengths of the two text parts. The stand in receives its prescribed answer and simulated token counts separately as test instructions. The bytes delivered match the logged input block on all 31 calls. The tests also check the stand in's own file. The corresponding checks on the real caller wait until it exists and are required before the first paid call.
+
+#### Two checks made before the proof
+
+These are checks and not proofs.
+
+Both were made before the code was committed. The two day logs record commit `b4ee8fa6e8950aa589807830ec3c7495d99e22a4` and `clean_tree` false. The first two days were run twice, with the same rows, and those two runs are the 0.0090 dollars in the ledger before the proof. The replay's 31 block hashes equal those in the proof's advisor log.
+
+- **The replay of lane 3's official log through the input builder.**
+  - It gave 31 input blocks of 3,166 to 8,378 bytes, with a median of 6,238. These are bytes. They are not token counts and not worst case bounds.
+  - There was no difference against the scorer over 30 completed days and 750 home days, and none in the held homes over 743 hours.
+  - The last hour's actual observations are in no input block. The final decision is made at step 719, with 30 completed days of history.
+- **The first two days on the simulator, with the full January horizon.** 1,248 rows, identical to those of lane 3's official log.
+
+#### Readings taken where the registered text left a case open
+
+Three with a consequence:
+
+- **The input block gives no date, day number or run length.** The history has one line for each completed day, so the days can be counted. Consequence: the advisor has no explicit sign of the final day.
+- **What each of the three settings does is given word for word from the table in `lane3_design.md`.** Consequence: the advisor is given phrases, where the design entry says "one plain sentence".
+- **The history shows the branch that controlled the homes.** Consequence: after a fallback that is branch 1, with no mark in the block. The advisor's log keeps whether a branch was chosen or imposed.
+
+The others:
+
+- Each of the next 24 hours gets the forecast with the shortest lead already issued. Hours with no forecast yet are left out.
+- Equipment sizes are battery kWh and kW, heat pump kW and solar kW. Stored energy is the state of charge as observed.
+- Nothing in the block is rounded.
+- Only the three registered counts are given. A home held by both margins and surprise counts under margins. A home with an unusable model is not counted as free.
+- "Homes that gained hours above 24 C" means homes with at least one such hour that day.
+- The outdoor summary is the lowest, mean and highest observed.
+- A branch written as 1.0 is invalid. Any line break in the reason is invalid. Only JSON white space is ignored around the object.
+- Reported usage that costs more than the maximum is charged in full. Malformed usage is charged at the maximum.
+- Each attempt is charged at the maximum before it is made, so an attempt that is cut off stays charged.
+- An unfinished measurement run stays in the reserve in full.
+- Every record of the advisor's log carries the full input block, and a refused attempt has a record of its own.
+
+#### Where the evidence is
+
+The files are with the other run logs, outside the repository, in `annex96_runs/lane4_stand_in`.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `proof_9be276b.jsonl`, the hourly log | 12,758,869 | `b5ccebba39e5f82e99e61c047337430ef2681726b08a0b89a1d40ea5861c9084` |
+| `proof_9be276b.timing.jsonl`, the timing file | 18,781 | `22771cf26fbe9e72b19956c4b06fe13aad1660819f80b24902daa9714dcb63bd` |
+| `proof_9be276b.advisor.jsonl`, the advisor's log | 443,880 | `e2c2114bf5c35686f2f5978239c531af6aad0a0e0d5eb2125a025f8bedd89fa1` |
+| `proof_9be276b.check.json`, the check file | 595 | `41d16163c16f402697cf2e1ab1d4ab4e103145d2423567640d5248a52aa45b6a` |
+
+The stand in's ledger, `ledger.jsonl`, before and after this proof:
+
+| Ledger | Bytes | SHA-256 | Simulated charges |
+|---|---|---|---|
+| Before | 1,604 | `e12d78055dded5955c59e45cec2e282ac0a395c045fbb33799bfa628251bb446` | 0.0090 dollars |
+| After | 7,728 | `37b849b5ad2cc292a85b88630101103bf0d073ac9b5885cf0db08284aaded88f` | 0.0555 dollars |
+
+The ledger is cumulative. Its earlier 1,604 bytes are unchanged at the front, and the difference of 0.0465 dollars is this proof. Later activity with a stand in will change its hash.
+
+#### What still waits before the first paid call
+
+- The real caller, and the proof about its own file.
+- How the key reaches the caller. The harness as built starts the caller from the run, with an environment the run builds. That fits the stand in only.
+- The limits on tokens in and out and the maximum cost of one attempt, set so that one attempt cannot cost more than that maximum.
+- The five prompt texts and their hashes, and the confirmed model identifier and prices.
+- The ledger marks a run finished at the last step, before the last rows of the hourly log are written. This is looked at before any paid measurement run.
+
+#### What this entry does not change
+
+Lanes 1, 2, 3 and 5, the design entry, the winning rule, the margin, the spending gate and February's protections.
