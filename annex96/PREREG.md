@@ -563,3 +563,157 @@ It decides that list and nothing else. It is not a new spending gate and it chan
 - Rule 1 is stricter than the registered comfort condition, which counts the whole month. Later days could have made up for earlier hours.
 - The 5 percent here decides lane 4's list and nothing else. The registered margin for lane 4 is 5 percent or lane 4's January spread, whichever is larger.
 - It speaks to a daily schedule only, and to January, the month lane 3 was tuned on.
+
+### 2026-12-29: January hindsight diagnostic, results
+
+Both stages were run under the declaration of 2026-12-24. The numbers are from `january_hindsight.json`. Branches are numbered in the declared order, which is not the numbering of lane 3's settings. Branch 1 is setting 53. Branches 28 to 54 are branches 1 to 27 with `surprise_c` at 8, and branches 55 to 81 are the same with it at 3.
+
+#### Proofs
+
+- **Both stages' proofs passed,** stage A's from commit `f1da8ae` and stage B's from commit `de9bbfd`. Both stages count.
+- **Forced run.** Under the official first line its hash is the official one in both stages, and no field that should agree differs. Setting 53 was out on days 22 and 23 and on no other. Day 1 was the same as in tuning runs 22 and 53 in stage A and 21, 22, 23, 44 and 53 in stage B.
+- **One after another.** 837 branch days in stage A and 2,511 in stage B, 0 different in both.
+- **Starting state and day 31.** The starting states were unchanged and the declared ties on day 31 held, in the forced runs and in the stages.
+- **The chosen schedule.** Run straight through, it gave the same rows in both stages. Every choice was also worked out a second time from the records: 31 days in each stage, no mismatch.
+- **An earlier attempt at stage A's proofs stopped.** It was made from commit `9da3451`. The recorded reason is "the processes do not start from the same state". That check comes before day 1 is run. The attempt is kept in the record under `earlier`.
+- **The correction.** Commit `b03a281` gives the cause: while it is built, the simulator draws values from Python's random generator for devices that no home has and for the other loads' device, and these differed from process to process. It says that no result depends on them. The generator is now seeded before every build. Commit `f1da8ae` makes a failed start check record what differs. The proofs were then run from that commit and passed.
+- **The review between the stages.** Stage A's record was reviewed for correctness before stage B was run. The review found no error and led to no changes to stage B. The recorded code hash is the same for both stages.
+
+#### Stage A, 27 branches
+
+- **Deciding number:** 11.064513914175587. Lane 3's is 11.439599024245714, so the change is -3.2788309212163136 percent.
+- **It does not pass.** It had to be below 10.867619073033428.
+- **Days better than lane 3:** 25 of 31.
+- **Comfort condition:** met. The worst home has 2 extra hours, where 7 are allowed.
+- **Days rule 4 was used:** 2, days 9 and 28.
+- **How often each setting was chosen:** branch 1, 5 days; branches 17 and 27, 3 days each; branches 2, 7, 12, 24 and 26, 2 days each; branches 5, 6, 8, 10, 13, 15, 18, 19, 20 and 21, 1 day each. The other 9 were never chosen.
+- **Setting 53:** chosen on 5 days, lost on tracking on 19, out under the comfort rule on 5, every branch out and another one chosen on 2. 5 + 19 + 5 + 2 = 31.
+- **On the 7 days setting 53 was out,** its CV-RMSE was lower than the chosen branch's on 2, days 10 and 29. It was not lower on the other 5, days 6, 9, 25, 26 and 28.
+
+#### Stage A's fixed runs
+
+25 runs were made, from commit `88250d0`. Branches 1 and 14 are tuning run 53 and tuning run 22. The best of the 27, reported both ways:
+
+- **By the registered monthly comfort condition:** branch 1, setting 53, with 11.439599024245714. It is the lowest of the 12 that meet the condition.
+- **Never out under rule 1 on any of the 31 days:** branch 11, `heat_price` 0.01, `stored_value` 0, `tomorrow_weight` 0.5, with 11.553598941542054. It is the lowest of the 7 that are never out.
+
+Stage A's own deciding number is 11.064513914175587. `surprise_c` is 5 in all 27.
+
+| Branch | `heat_price` | `stored_value` | `tomorrow_weight` | Deciding number | Comfort condition, worst home's extra hours | Days out under rule 1 |
+|---|---|---|---|---|---|---|
+| 1 | 0.03 | 0 | 1.0 | 11.439599024245714 | met, 0 | 22, 23 |
+| 2 | 0.03 | 0 | 0.5 | 11.50090146953218 | not met, 11 | 13 to 25, 28 to 31 |
+| 3 | 0.03 | 0 | 0.25 | 11.533070505103165 | not met, 10 | 29 to 31 |
+| 4 | 0.03 | 0.03 | 1.0 | 11.781046689528042 | met, 7 | none |
+| 5 | 0.03 | 0.03 | 0.5 | 11.839291289084239 | not met, 9 | 9 to 15, 28 to 31 |
+| 6 | 0.03 | 0.03 | 0.25 | 11.737334081907063 | met, 4 | 9, 13 to 29 |
+| 7 | 0.03 | 0.08 | 1.0 | 11.776636697503951 | not met, 12 | 26 to 31 |
+| 8 | 0.03 | 0.08 | 0.5 | 11.884175824980778 | not met, 19 | 7, 26 to 31 |
+| 9 | 0.03 | 0.08 | 0.25 | 11.672025114330863 | not met, 9 | 28 to 31 |
+| 10 | 0.01 | 0 | 1.0 | 11.656853363792203 | not met, 11 | 24, 31 |
+| 11 | 0.01 | 0 | 0.5 | 11.553598941542054 | met, 0 | none |
+| 12 | 0.01 | 0 | 0.25 | 11.432464734180131 | not met, 32 | 14 to 31 |
+| 13 | 0.01 | 0.03 | 1.0 | 11.624236789641282 | not met, 11 | 31 |
+| 14 | 0.01 | 0.03 | 0.5 | 11.592208654022219 | not met, 20 | 8, 26 to 31 |
+| 15 | 0.01 | 0.03 | 0.25 | 11.80134947467546 | met, 5 | none |
+| 16 | 0.01 | 0.08 | 1.0 | 11.675192953415255 | met, 0 | none |
+| 17 | 0.01 | 0.08 | 0.5 | 11.941347576399263 | met, 4 | none |
+| 18 | 0.01 | 0.08 | 0.25 | 11.721588226003863 | not met, 8 | 31 |
+| 19 | 0.06 | 0 | 1.0 | 11.718919635976954 | met, 4 | none |
+| 20 | 0.06 | 0 | 0.5 | 11.938091680955544 | met, 0 | none |
+| 21 | 0.06 | 0 | 0.25 | 11.77407414856399 | met, 5 | 7, 13 to 15, 18 to 29 |
+| 22 | 0.06 | 0.03 | 1.0 | 11.8193125456383 | not met, 13 | 22 to 31 |
+| 23 | 0.06 | 0.03 | 0.5 | 11.833251426359348 | not met, 12 | 14, 15, 21 to 31 |
+| 24 | 0.06 | 0.03 | 0.25 | 11.82197413868686 | not met, 12 | 5, 7 to 31 |
+| 25 | 0.06 | 0.08 | 1.0 | 11.654452198671349 | met, 2 | 2 to 5, 7 to 10, 12 to 15 |
+| 26 | 0.06 | 0.08 | 0.5 | 12.059345103367516 | met, 1 | 21 to 24 |
+| 27 | 0.06 | 0.08 | 0.25 | 12.010256627534556 | not met, 15 | 5, 7 to 19, 21 to 31 |
+
+#### Stage B, 81 branches
+
+- **Deciding number:** 13.016188141891348. Lane 3's is 11.439599024245714, so the change is 13.781856464585207 percent.
+- **It does not pass.** It had to be below 10.867619073033428.
+- **Days better than lane 3:** 12 of 31.
+- **Comfort condition:** met. The worst home has 4 extra hours, where 7 are allowed.
+- **Days rule 4 was used:** 0.
+- **How often each setting was chosen:** branch 12, 6 days; branches 10 and 13, 3 days each; branches 2 and 26, 2 days each; branches 1, 8, 9, 11, 14, 16, 17, 18, 19, 22, 40, 46, 59, 62 and 78, 1 day each. The other 61 were never chosen.
+- **Setting 53:** chosen on 1 day, lost on tracking on 30, out under the comfort rule on 0, every branch out and another one chosen on 0. 1 + 30 + 0 + 0 = 31.
+- **Setting 53 was out on no day,** so there is no such day on which to compare its CV-RMSE with the chosen branch's.
+
+#### Stage B's fixed runs
+
+Not made. The declared rule is that the rest of stage B's 81 are run as fixed settings only if stage A fails and stage B passes. Stage B did not pass.
+
+#### The rule for lane 4's list
+
+- **Both stages fail, so lane 4's list is `heat_price`, `stored_value` and `tomorrow_weight`.** `surprise_c` is not on it.
+- Lane 4 goes ahead under the original spending gate, with this diagnostic's limits written down beside it.
+
+#### Three observations
+
+These observations do not establish why stage B ended worse than stage A.
+
+- **Stage B ended worse than stage A, although its 81 branches include stage A's 27.** Stage A's deciding number is 11.064513914175587 and stage B's is 13.016188141891348. Stage B's is 17.6390417405985 percent higher: (13.016188141891348 - 11.064513914175587) / 11.064513914175587 x 100.
+- **Most of stage B's choices were exact ties.** Four counts, kept apart:
+  - days with an exact tie for the best value: 24, days 5 to 8, 10 to 15, 17 to 21 and 23 to 31
+  - of those, days other than day 31, the only day for which ties were declared: 23
+  - days on which `surprise_c` 5 was chosen: 26, every day but 1, 2, 4, 9 and 22
+  - days on which `surprise_c` 5 was the only best value: 2, days 3 and 16
+  - On the 23 days the tied branches differ only in `surprise_c`. On day 31, 9 branches tied: they differ in `surprise_c` and also in `tomorrow_weight`, and the second is the tie declared for that day.
+  - Rule 3 broke every tie. `surprise_c` 5 comes first in the branch order and was among the tied each time, so it was chosen on all 24. **The count of 26 days therefore overstates any preference for 5.**
+- **Homes held by surprise.** In stage B the count is 8 for day 3 and 17 for day 4. For day 31 it is 7 in stage A and 19 in stage B. This fits what was written under "Known before it was run": lowering `surprise_c` partway can only add homes that are held, and they stay held, so stage B can end worse than stage A. That this is the cause is not established.
+
+#### Limits
+
+A stage that fails does not show that there is no room. This was a greedy choice made in hindsight, over these settings, one day at a time, on January only.
+
+#### Where the evidence is
+
+The numerical results and daily records are in `january_hindsight.json`. The commits below establish the history of the proofs, corrections and results. Both stages, their passed proofs and the 25 fixed runs were made with the same code, whose hash is `f2695b839790c84d8e47bfddf5fe4f389e2feb11c773552ea708c36de6b88974`. The stopped attempt's is `28ad83e3c75103e1d784a97bfe15befde1b7c30b1df59da492c201146a6d8412`.
+
+| Recorded | Commit | Run from |
+|---|---|---|
+| Stage A's stopped proof attempt | `be7e79f` | `9da3451` |
+| Stage A's passed proofs | `5097ff4` | `f1da8ae` |
+| Stage A's result | `88250d0` | `5097ff4` |
+| Stage A's fixed runs | `de9bbfd` | `88250d0` |
+| Stage B's passed proofs | `93a5242` | `de9bbfd` |
+| Stage B's result | `0d130fa` | `93a5242` |
+
+The forced runs' logs are `stage_a_f1da8ae_forced.jsonl` and `stage_b_de9bbfd_forced.jsonl`. For these the record gives the hash of the rows under the official first line, the same for both: `7e403127ed30e354f0691eac429d76e00da6ec618f1ef9a5a01223f52961f297`. The other logs, with the SHA-256 of each file:
+
+| Log | SHA-256 |
+|---|---|
+| `stage_a_5097ff4.jsonl` | `666b8b80dfd18c724847cd146affcec9b54fa1feacaa198160775b8bd6c0ab92` |
+| `stage_a_5097ff4.branches.jsonl` | `9ae7392d8ad43b56bab1505cb47b1e22c2b17b7ca32838d27cc84e73d05a42a5` |
+| `stage_a_5097ff4_straight.jsonl` | `aaf3dbae7501b6007e4e394d03082cd80f93f451a12fa57200954272dbafef7a` |
+| `stage_b_93a5242.jsonl` | `8bf97e2e1516941ad36f2e0f9b0aeb32c6f100bcfba40717623cc01e53da5435` |
+| `stage_b_93a5242.branches.jsonl` | `a32d4b534d5e1d27d7ca80daaabcafbc805c3041a52f2716e908271d1710afaa` |
+| `stage_b_93a5242_straight.jsonl` | `a2ea255beb0a5b66324405118cf9a4fb6d0a012b00630cba5f33899582f080bc` |
+| `lane3_tuning_53_corrected.jsonl` | `364b32e23f1423fff6bebcf980a25574bbd5f1415d796207a3482e0161ca0946` |
+| `fixed_02_88250d0.jsonl` | `f084c0fa6f835da126dcbb257b254514517db9ebbd73944de8ca890660fb5c1a` |
+| `fixed_03_88250d0.jsonl` | `967e83560c6b9a528e44270dfad7be04b44ff8631ec50fc8c424ca3389599b86` |
+| `fixed_04_88250d0.jsonl` | `75925557af19b3e45b865a4c74044bb516374cd6341122c8732dff2638b38c81` |
+| `fixed_05_88250d0.jsonl` | `b4bce67bff799c1ef37a254d15138a0c06bb3b9c0c70369f8902676e575ddcba` |
+| `fixed_06_88250d0.jsonl` | `d70e1373e0993c35dc93914994aae3bd1fcf0446fe2fa0a12efe03b3516952d4` |
+| `fixed_07_88250d0.jsonl` | `0c8acb60b6b09b0f050fc966b45ea0615af1c973fdbba5aac8470d754a322ee4` |
+| `fixed_08_88250d0.jsonl` | `b33b2041c165691034ba3917fd6944400be0e0f11b1338fcee39dfddf8dc8f2b` |
+| `fixed_09_88250d0.jsonl` | `1c472d44f283c3bfaedd81e6989455824c22f16bf1306770fbe2c5a6be53f609` |
+| `fixed_10_88250d0.jsonl` | `8795f57461a9aec696772ce1bfbd6a5ab0653647164c4e32b597dbb053a6f2f0` |
+| `fixed_11_88250d0.jsonl` | `9f16ab1f690a0ab2108f214b64d6a110f500acaf38058a82d544d1b2f63dc593` |
+| `fixed_12_88250d0.jsonl` | `476d42b3d8000125705fa920d1f2db18dc452746b23488481aa52c0c69e55254` |
+| `fixed_13_88250d0.jsonl` | `eb7008b4e7a6e82705293ddea37d68120ebdf5cae2351c8085b8ab5e9d6b81f0` |
+| `lane3_tuning_22_corrected.jsonl` | `885912d4579e1af3cd2711ad88941f7ee9be2df98d8992dc002720e18ca996e0` |
+| `fixed_15_88250d0.jsonl` | `cbfe8e622c7b1f3c132aa46b1ba8edc5435410627dd11bb5dc36bac8a5503403` |
+| `fixed_16_88250d0.jsonl` | `ba782240b10acb8962fccb1e202686fd8bcbc226047a9fee0ac02d1aeba846d3` |
+| `fixed_17_88250d0.jsonl` | `6bc3343611f94f0d80e6bca7e15eeffe9833dc18141e3b32640a2902832bc08b` |
+| `fixed_18_88250d0.jsonl` | `13084aa7b6b3674ac9729319cb96a6640e4af426964d32bab3c618147726d4d4` |
+| `fixed_19_88250d0.jsonl` | `2fa93bd4f09c221972b23a759f3eeb8af214ac6eaf338c7f3e48272816d723a0` |
+| `fixed_20_88250d0.jsonl` | `b029cdfc9c9cc62aa784431a99f71d8bd2b75dcedb0ae59e308f8800213801f8` |
+| `fixed_21_88250d0.jsonl` | `d467f0194c18304547b5efef2d9946c32319b3e41e1d4fc30b55d14ad8c8e9c8` |
+| `fixed_22_88250d0.jsonl` | `419245aa72ba687e9ff2ebd0641838f567547e8c7bc9639c1504270eb6aa72ad` |
+| `fixed_23_88250d0.jsonl` | `feb325099dc2edd97bbea7c945e3cf2ce7cd943c270ee159edaa824550529378` |
+| `fixed_24_88250d0.jsonl` | `db7286a5d73aacf3584f29b64daf5faa1dc2e882dd989880933f83027b61dbc6` |
+| `fixed_25_88250d0.jsonl` | `547f26dec0646700b2a83d432f6afd644b3703c4810cb217436195fa73e8385e` |
+| `fixed_26_88250d0.jsonl` | `45c485daead82b40cbc170b8932f808069a4dcdba2e08e608518968f7c405a12` |
+| `fixed_27_88250d0.jsonl` | `e7b89a6c1178b5f1e488e48bac4d04236ae6ff2bdc4009b02dfa6b2cf7693643` |
