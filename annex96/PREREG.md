@@ -717,3 +717,222 @@ The forced runs' logs are `stage_a_f1da8ae_forced.jsonl` and `stage_b_de9bbfd_fo
 | `fixed_25_88250d0.jsonl` | `547f26dec0646700b2a83d432f6afd644b3703c4810cb217436195fa73e8385e` |
 | `fixed_26_88250d0.jsonl` | `45c485daead82b40cbc170b8932f808069a4dcdba2e08e608518968f7c405a12` |
 | `fixed_27_88250d0.jsonl` | `e7b89a6c1178b5f1e488e48bac4d04236ae6ff2bdc4009b02dfa6b2cf7693643` |
+
+### 2026-12-29: Lane 4, design
+
+Written before any lane 4 code exists and before any lane 4 model call.
+
+- **Locked now:** the schedule, the permitted choices, the output, the inputs, how the model is called, the records, the guidance of the five prompts, development, selection, measurement, the spending rules and the proofs.
+- **Locked before the first paid call:** the five complete prompt texts, the model identifier and its prices, and the limits on tokens in and out with the maximum cost of one attempt.
+- **Locked at the first development run:** the exact identifier and the inference settings.
+- **Locked after development:** what is listed under "Locked later".
+
+#### Already registered and unchanged
+
+- Lane 4's definition: under "Lanes".
+- The information lanes 1 to 4 share: under "Same information for lanes 1 to 4".
+- The winning rule, the margin, the spread, and the retry and fallback rule: under "What counts as a win".
+- The list of settings, `heat_price`, `stored_value` and `tomorrow_weight`: under "The rule for lane 4's list" in the results of the January hindsight diagnostic. That diagnostic's limits are under "Limits" in the same entry and under "What it cannot show" in its declaration.
+
+#### Schedule
+
+- The advisor is called once for each day, when that day's target is released. That is the day boundary the hindsight diagnostic used: step 24D-25 for day D, and step 0 for day 1.
+- That is 31 calls in a January run and 28 in a February run.
+- Its choice holds for that whole day.
+
+#### Permitted choices
+
+Stage A's 27 branches, in the declared order. Branch 1 is setting 53.
+
+| Branch | `heat_price` | `stored_value` | `tomorrow_weight` |
+|---|---|---|---|
+| 1 | 0.03 | 0 | 1.0 |
+| 2 | 0.03 | 0 | 0.5 |
+| 3 | 0.03 | 0 | 0.25 |
+| 4 | 0.03 | 0.03 | 1.0 |
+| 5 | 0.03 | 0.03 | 0.5 |
+| 6 | 0.03 | 0.03 | 0.25 |
+| 7 | 0.03 | 0.08 | 1.0 |
+| 8 | 0.03 | 0.08 | 0.5 |
+| 9 | 0.03 | 0.08 | 0.25 |
+| 10 | 0.01 | 0 | 1.0 |
+| 11 | 0.01 | 0 | 0.5 |
+| 12 | 0.01 | 0 | 0.25 |
+| 13 | 0.01 | 0.03 | 1.0 |
+| 14 | 0.01 | 0.03 | 0.5 |
+| 15 | 0.01 | 0.03 | 0.25 |
+| 16 | 0.01 | 0.08 | 1.0 |
+| 17 | 0.01 | 0.08 | 0.5 |
+| 18 | 0.01 | 0.08 | 0.25 |
+| 19 | 0.06 | 0 | 1.0 |
+| 20 | 0.06 | 0 | 0.5 |
+| 21 | 0.06 | 0 | 0.25 |
+| 22 | 0.06 | 0.03 | 1.0 |
+| 23 | 0.06 | 0.03 | 0.5 |
+| 24 | 0.06 | 0.03 | 0.25 |
+| 25 | 0.06 | 0.08 | 1.0 |
+| 26 | 0.06 | 0.08 | 0.5 |
+| 27 | 0.06 | 0.08 | 0.25 |
+
+- `margin_high` 0.5, `margin_low` 1.5 and `surprise_c` 5 never change.
+- The MPC is lane 3's, frozen.
+- The advisor never commands a home.
+
+#### Output
+
+A JSON object with exactly two fields:
+
+- `branch`: a whole number from 1 to 27.
+- `reason`: one line of text of at most 200 characters. It is logged and has no effect on control. It is a stated justification and not proof of how the model reasoned.
+
+A reply is invalid if it has any of these:
+
+- a missing or an additional field
+- a duplicate key
+- a branch that is not a whole number from 1 to 27. A boolean or a number written as text does not count as one
+- an empty reason, or a reason of white space only
+- a reason of more than one line or over 200 characters
+- any text outside the JSON object, a code fence included
+
+White space around the JSON object is ignored.
+
+A call times out after 120 seconds, applied to each attempt separately. Invalid replies and timeouts follow the registered rule: one retry, then branch 1 until the next scheduled call. Each one is counted and reported per run.
+
+#### Inputs
+
+All five prompts get the same input schema, built by the same rules, only from what lanes 1 to 3 may see. The values differ between runs, because each run's choices change its own state.
+
+- the coming day's released target
+- the built in forecasts inside the horizon
+- equipment sizes as read at the start of the run
+- the state at decision time: for each home, hours below 20 C and hours above 24 C, each given so far in this run and for the most recently completed day; the number of homes held by margins, held by surprise and still free; and stored energy as the observations give it. Held and free counts are taken after the latest available observation has been judged and before the new choice.
+- the 27 branches with their values, and one plain sentence on what each of the three settings does, taken from `lane3_design.md`
+- history: one line for every completed day of this run, with an outdoor temperature summary, the target's size, free and held home counts at decision time, the branch chosen, that day's CV-RMSE, that day's home hours below 20 C and above 24 C over all homes, and the homes that gained hours above 24 C that day
+
+Not included:
+
+- real future values
+- the simulator's home models
+- anything from February before the scoring run
+- any number from another lane's run of the same month, lane 1's or lane 3's
+- any table of January results, from fixed runs or hindsight choices
+
+Homes are named by number, in the simulator's order. The advisor cannot see lane 1's results. Hours below 20 C and above 24 C are observed signals of risk. They are not the registered comfort condition, which is applied against lane 1 after the run.
+
+History starts empty in every run. Nothing passes between development runs, measurement runs or months.
+
+#### The five prompts
+
+Only the guidance differs.
+
+| Prompt | Name | Guidance | What it tests |
+|---|---|---|---|
+| 1 | Plain | No strategy is given. Pick the branch expected to track the coming day best while keeping comfort. | Whether the model can find useful settings from the information alone |
+| 2 | Anchored | Stay on branch 1 unless the data gives a specific reason to move, and name that reason. | Whether selective departures from the frozen setting help |
+| 3 | Look ahead | Weigh what the pick leaves for later: stored energy, homes still free, holds that cannot be undone, the forecasts, and whether a gain today costs flexibility. Stay inside the registered horizon and assume no target that has not been released. | Whether considering later consequences improves the month |
+| 4 | Comfort first | Check each home's hours above 24 C and below 20 C separately. Give particular attention to recent increases in overheating and repeated increases in the same homes. Favor settings expected to limit further comfort deterioration, then favor tracking. The advisor cannot see lane 1's results. Observed discomfort is an indicator of risk and does not establish the registered relative comfort condition. | Whether protecting comfort preserves useful control |
+| 5 | Adaptive | Compare earlier picks and their outcomes on days with similar weather, target and held homes. Favor branches that tracked better with acceptable comfort on comparable days. When evidence is thin, favor branch 1. | Whether recent experience improves later picks |
+
+- **No floor is claimed for prompt 2.** One departure can affect later states, because holds are permanent.
+- The five complete prompt texts are committed and hashed before the first paid call. None is edited after its first run.
+
+#### Model
+
+- Claude Opus 5.6, identifier `claude-opus-5-6`, as planned today. This is provisional.
+- The identifier and its prices are confirmed from the provider's own documentation and written here before the first paid call.
+- The exact identifier and the inference settings are fixed at the first development run and recorded in every log. They are the same for every development and measurement run in both months.
+- A change forced before that run is written here, dated, before any call.
+
+#### How the model is called
+
+- The model call is made by a separate caller process. It is sent only the prompt text, the input block and the fixed model settings. It returns only the reply and the usage the provider reports.
+- The run's own process keeps its network closed, as in lanes 1 to 3. It never holds the API key.
+- The caller reads the key from its own environment. The key is never written to a log, a record or the repository.
+- The caller uses only packages already listed in `environment.txt`. No provider client library is used.
+- The run's process applies the 120 second limit to the caller and checks the reply. Only a valid branch number reaches the controller.
+
+#### Records
+
+- The hourly log is written exactly as lane 3 writes it, with the AI columns left empty, so it can be compared by whole rows.
+- The advisor has its own log, recording every scheduled decision, every attempted call, every retry, and every fallback, including decisions where no call was made.
+- Each record holds the run, the day and the decision step; the prompt number and hash; the full input block and its hash; the reply as received, if there was one; whether it was valid, and if not, why; the branch used and the reason given; tokens in and out as reported; the cost charged; and what is left under the cap and the reserve.
+- The logged hash covers the exact serialized input block delivered to the caller.
+- Advisor logs stay outside the repository with the other run logs. Their hashes are recorded the way earlier entries record run logs.
+
+#### Development
+
+- Five prompts, two full January runs each: ten runs.
+- Order: the first run of prompts 1 to 5 in that order, then the second run of prompts 1 to 5 in that order.
+- Every run is recorded and reported, the unsuccessful ones included.
+- Development runs do not count toward the spread.
+
+#### Selection
+
+Declared before any development run. All values are compared unrounded.
+
+1. Eligible are the prompts that meet the registered comfort condition in every compared run.
+2. Among the eligible, the lowest mean January deciding number is kept. A tie goes to the lower prompt number.
+3. If none is eligible: the smallest worst comfort exceedance across the compared runs, then the lowest mean deciding number, then the lower prompt number. That none was eligible is reported with the choice.
+4. If the second round cannot be completed, all five are compared on their first runs only. Completed second runs are reported separately.
+5. If the first round cannot be completed, development stops and is reported. No prompt is selected and lane 4 is not measured.
+
+#### Measurement
+
+Three fresh January runs of the frozen configuration for the spread, and three February runs, as registered. Three is the registered minimum, chosen for cost.
+
+#### Spending
+
+**A hard cap of 75 US dollars** on all lane 4 model calls, development and measurement, both months.
+
+The plan is 487 scheduled calls with at most one retry each: 310 in development, 93 in the January measurement and 84 in February. Today's estimate, which is only an estimate: about 8 cents a scheduled call, at 4 and 20 dollars per million tokens in and out. That is about 39 dollars for every scheduled call, and about 78 if every one were retried.
+
+Before the token limits are fixed, an affordability check is worked out and reported:
+
+| With every scheduled call retried | Attempts | Most that one attempt can cost under the cap |
+|---|---|---|
+| Measurement alone | 354 | 75 / 354 dollars, about 21.2 cents |
+| One complete development round and all measurement runs | 664 | 75 / 664 dollars, about 11.3 cents |
+| The whole plan | 974 | 75 / 974 dollars, about 7.7 cents |
+
+**The maximum cost of one attempt can be at most 75 / 664 dollars.** The other two rows are for reference.
+
+Rules:
+
+- Every attempt has enforced limits on tokens in and tokens out. The limits, and the maximum cost of one attempt that follows from them, are fixed and written here before the first paid call, once the stand in harness shows the size of the real inputs.
+- The harness adds up the cost from the usage each reply reports and enforces the cap itself, whatever any projection says.
+- An attempt whose usage is not reported, such as a timeout, is charged at the maximum cost of one attempt.
+- **The reserve** covers all measurement attempts still to come after the one proposed, each scheduled call counted twice for its retry, at the maximum cost of one attempt. Before any measurement run that is 354 attempts. An unused retry is released from the reserve when its scheduled call succeeds.
+- Before every attempt, retries included, the amount already charged, plus the maximum cost of the proposed attempt, plus the reserve for all remaining measurement attempts after that attempt, must not exceed the cap. If it would, the attempt is not made.
+- A development run starts only if its own worst case, 62 attempts at the maximum cost, also fits with the reserve. If it does not, that run and all later development runs are not made, and rules 4 and 5 under "Selection" apply.
+- If an attempt is refused during a run, the advisor falls back to branch 1 for the rest of that run. It is logged as a fallback and reported.
+- The caller makes no retries of its own, and automatic retries in its HTTP package are turned off. The only retry is the registered one.
+- No paid call is made before 2027-01-01.
+
+#### Proofs with a stand in model
+
+All of them are required before the first paid call.
+
+- A stand in that always answers branch 1 reproduces lane 3's official January log exactly, by the same comparison the forced run used. The hourly rows are compared whole. The advisor's log is separate and is not part of that comparison.
+- Every kind of invalid reply listed under "Output" is rejected.
+- Missing, malformed and timed out replies trigger the registered retry and fallback.
+- The advisor cannot change anything but the three settings.
+- Every decision, retry, fallback and cost is recorded, and the cap and the reserve are enforced before every attempt.
+- **The information boundary holds.** Using January data and synthetic test fixtures only, changes to unavailable future observations, synthetic holdout rows and other lanes' results cannot change the advisor's input at decision time. Registered forecasts and released targets remain available. No actual holdout data is touched.
+- **The caller's interface is limited.** The caller is sent only the prompt text, the input block and the fixed model settings, and the bytes it is sent match the logged input block. Its code opens no file, reads nothing from its environment but the key, and imports nothing from the simulator or the harness. A test checks each of these.
+
+#### Locked later
+
+- **Before January measurement:** the selected prompt and its hash, the model and inference settings, the final implementation commit and the proof results.
+- **After January measurement:** the resulting spread.
+- The addendum is completed, committed, pushed and sent before February, as registered.
+
+#### What this entry does not change
+
+Lanes 1, 2, 3 and 5, the winning rule, the margin, the spending gate and February's protections.
+
+#### Limits
+
+- Choosing among five prompts by January score is tuning on the month lane 3 was tuned on.
+- If lane 4 does not win, that shows this advisor design on these three settings did not. It does not show that a language model cannot help.
+- Hours above 24 C and below 20 C are signals the advisor can see. They are not a substitute for the registered comfort condition.
+- The caller runs under the same account as the run. Its isolation rests on its interface and its code, not on the operating system.
