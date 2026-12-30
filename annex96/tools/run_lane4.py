@@ -1,4 +1,5 @@
-"""Lane 4's runs and checks (PREREG.md, "Lane 4, design"). What asks a caller for anything is started by the launcher:
+"""Lane 4's runs and checks (PREREG.md, "Lane 4, design" and "Amendment 2"). What asks a caller for anything is started
+by the launcher:
 
     python annex96/lane4_launcher.py two_days
     python annex96/lane4_launcher.py prove
@@ -8,7 +9,10 @@ The rest asks nobody and is started here:
 
     python annex96/tools/run_lane4.py replay
     python annex96/tools/run_lane4.py prompts
+    python annex96/tools/run_lane4.py input_size
     python annex96/tools/run_lane4.py clear_trip "HEADING OF THE ENTRY IN PREREG.md" [--stand_in]
+    python annex96/tools/run_lane4.py allow_restart RUN "HEADING OF THE ENTRY IN PREREG.md" [--stand_in]
+    python annex96/tools/run_lane4.py recover RUN [--stand_in]
 
 The first two and replay are offline checks with a stand in, which is no model, or with nobody. None of them is a lane 4
 run, and none of them costs anything.
@@ -23,13 +27,27 @@ prove     The registered proof: a whole January with a stand in that answers bra
 
 paid      A lane 4 run with the model. KIND is development or january, RUN its number and PROMPT 1 to 5. In development
           the run number settles the prompt: runs 1 to 5 are prompts 1 to 5, and so are runs 6 to 10. It needs a clean
-          tree, all five prompt texts and a date from 2027-01-01 on. February is scored in a session of its own and is
-          refused here. Logs and the ledger go to annex96_runs/lane4.
+          tree, all five prompt texts and a date from 2027-01-01 on. January needs the selected prompt too. February is
+          scored in a session of its own and is refused here. The ledger refuses a run that is out of order or was cut
+          off (lane4_spending.py). Logs and the ledger go to annex96_runs/lane4.
 prompts   Prints the hashes of the shared part, of each guidance and of each full text, or which texts are missing.
+input_size
+          Works out how large an input block can get, from made up numbers (lane4_size.py). It says which figure is a
+          shown upper bound and which is only the largest case tried.
+
+The next three are the only things that change what the ledger allows. RUN is a run's name in the ledger. A heading is
+given without its ###, and what its entry has to say is in lane4_entries.py, with what the code cannot verify and a
+person has to. With --stand_in it is the stand in's ledger. None of them asks a caller for anything, and none is for a
+February run.
+
 clear_trip
-          Lets attempts be made again after the ledger has tripped (lane4_spending.py), once the trip has been reviewed
-          in an entry of PREREG.md. The heading is given without its ### and is kept in the ledger. With --stand_in it
-          is the stand in's ledger. Nothing else ever clears a trip.
+          Lets attempts be made again after the ledger has tripped, once an entry of PREREG.md has reviewed the trip.
+          Nothing that was charged is taken back.
+allow_restart
+          Lets the same numbered run be started once more after it was cut off before its first mark, once an entry gives
+          the cause. It starts nothing.
+recover   Finishes a run that was cut off between its two marks from its logged decisions (lane4_recovery.py). One try:
+          if a check fails the run is lost.
 
 The stand in's logs and its own ledger go to annex96_runs/lane4_stand_in in the home folder. The costs in it are
 simulated, and the maximum cost of one attempt used there is made up. It is not lane 4's.
@@ -51,14 +69,16 @@ sys.path[:0] = [str(HERE), str(HERE / "tools")]
 import harness  # noqa: E402
 import hindsight as hs  # noqa: E402
 import lane4_prompts  # noqa: E402
+import lane4_recovery  # noqa: E402
 import lane4_settings as settings  # noqa: E402
+import lane4_size  # noqa: E402
 import lane4_spending  # noqa: E402
 import run_hindsight  # noqa: E402
 import runner  # noqa: E402
 import scorer  # noqa: E402
 from lane3 import FROZEN, Lane3  # noqa: E402
 from lane4 import decision_days, differs_from_the_planner, held_now, refuse_the_key, run  # noqa: E402
-from lane4_advisor import PLACEHOLDER, Advisor, Model, Prompt, StandIn, advisor_log  # noqa: E402
+from lane4_advisor import PLACEHOLDER, Advisor, Model, Prompt, StandIn, advisor_log, evidence  # noqa: E402
 from lane4_input import HISTORY_COLUMNS, HOME_COLUMNS, InputBuilder, digest  # noqa: E402
 from lane4_pipes import Launcher, inherited  # noqa: E402
 from lane4_spending import SCHEDULED, STAND_IN, Purse  # noqa: E402
@@ -321,9 +341,12 @@ def paid(launcher: Launcher, kind: str, number: int, prompt: int, start=None, pa
     lane4_spending.not_before_2027(lane4_spending.first_date())
     check_the_run(kind, number, prompt)
     text = lane4_prompts.full_text(prompt)
+    if kind in lane4_spending.MEASUREMENTS:
+        lane4_prompts.check_selected(prompt, lane4_prompts.sha256(text))
     commit, clean = harness.code_state()
     if not clean:
         raise runner.Refused("a paid run needs a clean tree")
+    harness.installed_packages()  # it refuses other packages. The harness looks too, but only once the run has begun
     name = f"{kind}_{number}_prompt_{prompt}_{commit[:7]}_{time.strftime('%Y%m%d_%H%M%S')}"
     purse = Purse(lane4_spending.PAID, settings.MAXIMUM, settings.PRICE_IN, settings.PRICE_OUT, stand_in=False)
     try:
@@ -349,22 +372,40 @@ def prompts_command() -> int:
     return 0
 
 
-def clear_trip(entry: str, stand_in: bool = False) -> list[int]:
-    """The separate, deliberate command. It opens no ledger that is not there."""
+def with_the_ledger(stand_in: bool, do, scheduled: Mapping = SCHEDULED):
+    """For the separate, deliberate commands. It opens no ledger that is not there."""
     path = STAND_IN if stand_in else lane4_spending.PAID
     if not path.exists():
         raise runner.Refused("there is no such ledger")
     money = SIMULATED if stand_in else {
         "maximum": settings.MAXIMUM, "price_in": settings.PRICE_IN, "price_out": settings.PRICE_OUT}
-    purse = Purse(path, **money, stand_in=stand_in)
+    purse = Purse(path, **money, stand_in=stand_in, scheduled=scheduled)
     try:
-        return purse.clear(entry)
+        return do(purse)
     finally:
         purse.close()
 
 
 def clear_trip_command(entry: str, stand_in: bool) -> int:
-    print(f"cleared: attempts {clear_trip(entry, stand_in)}, reviewed in: {entry}")
+    print(f"cleared: attempts {with_the_ledger(stand_in, lambda purse: purse.clear(entry))}, reviewed in: {entry}")
+    return 0
+
+
+def allow_restart_command(name: str, entry: str, stand_in: bool) -> int:
+    cause = with_the_ledger(stand_in, lambda purse: purse.allow_restart(
+        name, entry, evidence(purse.path.parent / f"{name}.jsonl")))
+    print(f"{name} can be started again once, under the same number. The cause, from {entry}: {cause}")
+    return 0
+
+
+def recover_command(name: str, stand_in: bool) -> int:
+    found = with_the_ledger(stand_in, lambda purse: lane4_recovery.recover(purse, name))
+    print(json.dumps(found, indent=2))
+    return 0 if found["passed"] else 1
+
+
+def input_size_command() -> int:
+    print(json.dumps(lane4_size.report(), indent=2))
     return 0
 
 
@@ -373,10 +414,16 @@ def main(arguments: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="what", required=True)
     commands.add_parser("replay").set_defaults(go=lambda a: replay_command())
     commands.add_parser("prompts").set_defaults(go=lambda a: prompts_command())
-    clear = commands.add_parser("clear_trip")
-    clear.add_argument("entry")
-    clear.add_argument("--stand_in", action="store_true")
-    clear.set_defaults(go=lambda a: clear_trip_command(a.entry, a.stand_in))
+    commands.add_parser("input_size").set_defaults(go=lambda a: input_size_command())
+    for name, words, go in (
+            ("clear_trip", ("entry",), lambda a: clear_trip_command(a.entry, a.stand_in)),
+            ("allow_restart", ("name", "entry"), lambda a: allow_restart_command(a.name, a.entry, a.stand_in)),
+            ("recover", ("name",), lambda a: recover_command(a.name, a.stand_in))):
+        command = commands.add_parser(name)
+        for word in words:
+            command.add_argument(word)
+        command.add_argument("--stand_in", action="store_true")
+        command.set_defaults(go=go)
     asking = {"two_days": lambda a, launcher: two_days_command(launcher),
               "prove": lambda a, launcher: prove_command(launcher),
               "paid": lambda a, launcher: paid_command(launcher, a.kind, a.run, a.prompt)}

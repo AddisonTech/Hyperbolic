@@ -17,9 +17,11 @@ neither, starts nothing twice and opens no network connection.
   4. for a stand in the key is thrown away unread
 
 **Who ends with whom.** A caller has ended before its answer is handed on. It is ended when the run gives its attempt
-up, when the run ends and when the launcher ends. On Windows the launcher puts itself, and with that everything it
-starts, into a job that the system ends with it. So nothing it started outlives it, even if it is killed. Other systems
-have no such job here, so a paid run is refused on them. The run also stops by itself once its pipe is closed.
+up, when the run ends and when the launcher ends. When an attempt is given up the run is told that its caller is gone,
+once the system says that the process has ended, or that this cannot be shown. Then no other caller is started. On
+Windows the launcher puts itself, and with that everything it starts, into a job that the system ends with it. So
+nothing it started outlives it, even if it is killed. Other systems have no such job here, so a paid run is refused on
+them. The run also stops by itself once its pipe is closed.
 
 This file imports nothing of the simulator or the harness.
 """
@@ -137,15 +139,30 @@ class Callers:
             except (OSError, ValueError):
                 pass  # the run is gone, and the launcher is about to see it
 
-    def end(self, attempt: int | None = None) -> None:
-        """End the caller at work, if there is one and it is this attempt's. It is gone when this returns."""
+    def end(self) -> bool:
+        """End the caller at work, if there is one. True once the system says that it has ended. One that cannot be
+        shown to have ended keeps its place, so that no other is started."""
         with self.lock:
-            if attempt is not None and attempt != self.attempt:
-                return
             process, self.process = self.process, None
-        if process is not None:
+        if process is None:
+            return True
+        try:
             process.kill()
-            process.wait()
+            process.wait(pipes.CONFIRMATION)
+            return True
+        except (OSError, subprocess.TimeoutExpired):
+            with self.lock:
+                self.process = process
+            return False
+
+    def give_up(self, attempt: int) -> None:
+        """End the caller of the attempt at hand, and tell the run whether it is gone. If it has ended by itself in
+        the meantime its answer is on its way already, and it is gone too."""
+        if attempt != self.attempt:
+            raise ValueError("the run gave up an attempt that is not at hand")
+        kind = pipes.GONE if self.end() else pipes.NOT_GONE
+        with self.lock:
+            pipes.write(self.replies, pipes.Message(kind, attempt))
 
     def close(self) -> None:
         """End the caller at work and never start another."""
@@ -164,7 +181,7 @@ def serve(requests, callers: Callers) -> None:
             if message.kind == pipes.ASK:
                 callers.start(message.attempt, message.content)
             elif message.kind == pipes.GIVE_UP:
-                callers.end(message.attempt)
+                callers.give_up(message.attempt)
             else:
                 raise ValueError("the run sent something that is no request")
     except (OSError, ValueError) as error:

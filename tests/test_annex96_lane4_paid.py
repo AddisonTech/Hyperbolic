@@ -19,10 +19,9 @@ import lane4_prompts as prompts  # noqa: E402
 import lane4_settings as settings  # noqa: E402
 import lane4_spending as sp  # noqa: E402
 import run_lane4 as tool  # noqa: E402
-from annex96_lane4_fakes import patch_the_harness, purse, write_prompts  # noqa: E402
+from annex96_lane4_fakes import Record, patch_the_harness, purse, write_prompts  # noqa: E402
 from runner import Refused  # noqa: E402
 
-ENTRY = "2026-12-29: Lane 4, design"
 IN_THE_REPOSITORY = prompts.SHARED, dict(prompts.GUIDANCE)
 
 
@@ -109,6 +108,7 @@ def test_a_paid_run_needs_a_clean_tree_and_a_registered_run(monkeypatch):
 def test_with_everything_in_order_the_run_gets_the_registered_settings(monkeypatch):
     on(monkeypatch, "2027-01-01")
     write_prompts(monkeypatch)
+    monkeypatch.setattr(prompts, "SELECTED", (4, prompts.hashes()["full"][4]))
     seen = []
     monkeypatch.setattr(tool, "run", lambda advisor, path, **how: seen.append((advisor, path, how)) or {})
     for run in [("development", n, (n - 1) % 5 + 1) for n in range(1, 11)] + [("january", 2, 4)]:
@@ -162,21 +162,22 @@ def tripped(folder):
 
 def test_the_command_clears_a_trip_and_records_the_entry(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(tool, "STAND_IN", tmp_path / "ledger.jsonl")
+    record = Record(monkeypatch, tmp_path)
     tripped(tmp_path)
-    before = tool.STAND_IN.read_bytes()
+    entry, before = record.trip(), tool.STAND_IN.read_bytes()
     with pytest.raises(Refused, match="no entry"):
         tool.main(["clear_trip", "no such entry", "--stand_in"])
     assert tool.STAND_IN.read_bytes() == before
-    assert tool.main(["clear_trip", ENTRY, "--stand_in"]) == 0
+    assert tool.main(["clear_trip", entry, "--stand_in"]) == 0
     assert "attempts [1]" in capsys.readouterr().out
     after = tool.STAND_IN.read_bytes()
-    assert after.startswith(before) and json.loads(after[len(before):]) == {
-        "event": "trip_cleared", "attempts": [1], "entry": ENTRY}
+    line = json.loads(after[len(before):])
+    assert after.startswith(before) and (line["event"], line["attempts"], line["entry"]) == ("trip_cleared", [1], entry)
     with pytest.raises(Refused, match="no trip"):
-        tool.main(["clear_trip", ENTRY, "--stand_in"])
+        tool.main(["clear_trip", entry, "--stand_in"])
 
 
 def test_the_command_makes_no_ledger_that_is_not_there(monkeypatch):
     with pytest.raises(Refused, match="no such ledger"):
-        tool.main(["clear_trip", ENTRY])
+        tool.main(["clear_trip", "2027-01-05: Any"])
     assert not sp.PAID.parent.exists()

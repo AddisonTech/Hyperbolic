@@ -10,8 +10,20 @@ HTTPS POST to ADDRESS, and writes one JSON object to its standard output:
     reply        the text of the answer's text blocks, joined in order, or null
     usage        {"tokens_in", "tokens_out"} as the provider reports them, or null
     stop_reason  the provider's stop reason, or null
+    http_status  the status of the response, or null when there was no response
+    failure      one word of PROVIDER_FAILURES or OWN_FAILURES, or null when nothing failed
 
-Everything that goes wrong with the request gives nulls, and never a word about what it was.
+The last three are observations and change no rule. What the word says:
+
+    one of the provider's eleven   the provider's own error type
+    no_response_timeout            no connection or no response within PATIENCE
+    tls_failed                     the certificate or the encryption was refused
+    connection_failed              any other way in which no response came
+    unreadable_response            there was a response, and it breaks off or is no answer and no error in JSON
+    other                          everything else. An error type that is not one of the eleven is this, even if it is
+                                   spelled like one of the caller's own words
+
+No message, body, header or request identifier of the provider's is ever passed on, only these five fields.
 
 The key comes from the environment this process was started with. It goes into one request header and nowhere else. An
 error of the HTTP package can carry a header's value in its message, so none is ever passed on or printed.
@@ -34,6 +46,11 @@ VERSION = "2023-06-01"
 MODEL_SETTINGS = {"model": "claude-opus-5-6", "inference": {"max_tokens": 2800, "effort": "medium"}}
 INPUT_LIMIT = 13_000  # bytes: the prompt text plus the input block
 FIRST_PAID_DAY = datetime.date(2027, 1, 1)
+PROVIDER_FAILURES = (
+    "invalid_request_error", "authentication_error", "billing_error", "permission_error", "not_found_error",
+    "conflict_error", "request_too_large", "rate_limit_error", "api_error", "timeout_error", "overloaded_error")
+NO_RESPONSE, NO_CONNECTION, NO_TLS, UNREADABLE, OTHER = OWN_FAILURES = (
+    "no_response_timeout", "connection_failed", "tls_failed", "unreadable_response", "other")
 PATIENCE = 120  # seconds to connect, and between two parts of the answer. The run's own limit of 120 comes first
 REFUSED = 2
 
@@ -80,15 +97,28 @@ def body(model_settings: dict, prompt: str, block: str) -> bytes:
 
 
 def send(key: str, data: bytes) -> tuple:
-    """The one request of this process: the status and the body of what came back."""
+    """The one request of this process: the status and the body of what came back. The body is None if it broke off.
+    `stream` only has the package hand over the status before it reads the body. It changes nothing in the request."""
     with requests.Session() as session:
         session.trust_env = False  # no proxy, no netrc and no certificate setting from the environment
         session.headers.clear()  # none of the package's own headers
         session.mount("https://", HTTPAdapter(max_retries=0))
         response = session.post(
-            ADDRESS, data=data, timeout=PATIENCE, verify=True, allow_redirects=False,
+            ADDRESS, data=data, timeout=PATIENCE, verify=True, allow_redirects=False, stream=True,
             headers={"x-api-key": key, "anthropic-version": VERSION, "content-type": "application/json"})
-        return response.status_code, response.content
+        try:
+            return response.status_code, response.content
+        except Exception:  # its text is not passed on
+            return response.status_code, None
+
+
+def why_no_response(error: Exception) -> str:
+    """The word for a request that ended without a response. Only the kind of the error is looked at."""
+    for kind, word in ((requests.exceptions.SSLError, NO_TLS), (requests.exceptions.Timeout, NO_RESPONSE),
+                       (requests.exceptions.ConnectionError, NO_CONNECTION)):
+        if isinstance(error, kind):
+            return word
+    return OTHER
 
 
 def text_of(said: dict):
@@ -112,12 +142,33 @@ def usage_of(said: dict):
     return {"tokens_in": counts[0] + counts[2] + counts[3], "tokens_out": counts[1]}
 
 
-def answer(status: int, content: bytes) -> dict:
-    said = json.loads(content) if status == 200 else None
-    if not isinstance(said, dict):
-        return {"reply": None, "usage": None, "stop_reason": None}
+def failure_of(status: int, said):
+    """The word for a response, or None if it is an answer. `said` is its body, or None if that is no JSON object."""
+    if said is None:
+        return UNREADABLE
+    if status != 200 or said.get("type") == "error":
+        error = said.get("error")
+        named = error.get("type") if isinstance(error, dict) else None
+        return named if isinstance(named, str) and named in PROVIDER_FAILURES else OTHER
+    return None if isinstance(said.get("content"), list) else UNREADABLE
+
+
+def nothing(status, failure) -> dict:
+    return {"reply": None, "usage": None, "stop_reason": None, "http_status": status, "failure": failure}
+
+
+def answer(status: int, content) -> dict:
+    try:
+        said = json.loads(content)
+    except (TypeError, ValueError, RecursionError):
+        said = None
+    said = said if isinstance(said, dict) else None
+    failure = failure_of(status, said)
+    if status != 200 or said is None:
+        return nothing(status, failure)
     stop = said.get("stop_reason")
-    return {"reply": text_of(said), "usage": usage_of(said), "stop_reason": stop if isinstance(stop, str) else None}
+    return {"reply": text_of(said), "usage": usage_of(said), "stop_reason": stop if isinstance(stop, str) else None,
+            "http_status": status, "failure": failure}
 
 
 def main() -> int:
@@ -132,8 +183,8 @@ def main() -> int:
         return REFUSED
     try:
         found = answer(*send(key, data))
-    except Exception:  # whatever it was: its text could hold the key, so it ends here
-        found = answer(0, b"")
+    except Exception as error:  # whatever it was: its text could hold the key, so only its kind is looked at
+        found = nothing(None, why_no_response(error))
     sys.stdout.write(json.dumps(found))
     return 0
 

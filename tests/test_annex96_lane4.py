@@ -3,6 +3,7 @@ homes and no simulator."""
 
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -337,6 +338,28 @@ def test_a_run_stops_at_its_next_hour_when_the_launcher_is_gone(tmp_path, monkey
     with pytest.raises(LauncherGone):
         lane4.run(own, tmp_path / "a.jsonl", parameters=own_parameters, start=lambda: env)
     assert env.time_step == 30 and own.purse.states == {"a": sp.STARTED}
+
+
+def test_the_hash_of_the_code_covers_every_file_a_run_loads(monkeypatch, tmp_path):
+    """In a process of its own, so that nothing the tests load counts."""
+    program = ("import sys, pathlib\nh = pathlib.Path(sys.argv[1])\nsys.path[:0] = [str(h), str(h / 'tools')]\n"
+               "import lane4_launcher, run_lane4\n"
+               "files = [pathlib.Path(m.__file__).resolve() for m in list(sys.modules.values())"
+               " if getattr(m, '__file__', None)]\n"
+               "print('\\n'.join(f.relative_to(h).as_posix() for f in files if h in f.parents))\n")
+    folder = (ROOT / "annex96").resolve()
+    done = subprocess.run([sys.executable, "-B", "-c", program, str(folder)], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    started_as_files = {"lane4_caller.py", "lane4_stand_in.py"}
+    assert set(done.stdout.split()) | started_as_files | {"lane3_parameters.json"} == set(lane4.CODE)
+    before = lane4.code_sha256()
+    for name in lane4.CODE:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes((folder / name).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    monkeypatch.setattr(harness, "HERE", tmp_path)
+    assert lane4.code_sha256() == before  # whatever the checkout did to the line ends
+    (tmp_path / "tools" / "fingerprint.py").write_bytes(b"other")
+    assert lane4.code_sha256() != before
 
 
 def test_a_run_with_a_stand_in_is_no_lane_is_never_official_and_gets_nothing_of_the_future(made, tmp_path):

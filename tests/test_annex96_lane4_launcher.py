@@ -21,9 +21,9 @@ import lane4_advisor as adv  # noqa: E402
 import lane4_launcher as launching  # noqa: E402
 import lane4_pipes as pipes  # noqa: E402
 from annex96_lane4_fakes import launcher, patch_the_harness  # noqa: E402
+from annex96_lane4_made_up_caller import ANOTHER_KEY, MADE_UP_KEY, MARKER  # noqa: E402
 
 KEY = "HYPERBOLIC_ANTHROPIC_KEY"
-MADE_UP_KEY = "made-up-key-for-the-tests-0123456789"
 START = ROOT / "tests" / "annex96_lane4_made_up_launcher.py"
 PAID, PROVE = ("paid", "development", "1", "1"), ("prove",)
 ENOUGH = 90  # seconds for a process to start or to be gone, on a busy machine
@@ -89,7 +89,7 @@ def everything(folder, *outputs):
 @on_windows
 def test_the_key_gets_to_the_callers_and_to_nothing_else_in_a_whole_paid_run(tmp_path, monkeypatch):
     """The launcher's main() for a paid run and the paid command's own code, on three made up days, with made up callers
-    that write down whether they have the key and print it to their error output."""
+    that write down whether they have the made up key and print a marker to their error output."""
     monkeypatch.setenv(KEY, MADE_UP_KEY)
     process = start(tmp_path, "paid_month", PAID, answers="7,two_lines,9")
     out, error = process.communicate(timeout=300)
@@ -100,7 +100,7 @@ def test_the_key_gets_to_the_callers_and_to_nothing_else_in_a_whole_paid_run(tmp
     callers = [written(tmp_path, f"caller_{n}") for n in (1, 2, 3, 4)]
     assert not (tmp_path / "caller_5.json").exists()
     for caller in callers:
-        assert caller["key"] == hashlib.sha256(MADE_UP_KEY.encode()).hexdigest()
+        assert caller["key"] == "the made up one"
         assert set(caller["environment"]) == {"SYSTEMROOT", KEY} and caller["flags"] == [1, 1]
     assert found["checks"]["calls"] == 3 and found["checks"]["retries"] == 1
     assert found["checks"]["attempts_at_the_output_limit"] == 4 and found["checks"]["costs_are_simulated"] is False
@@ -109,8 +109,23 @@ def test_the_key_gets_to_the_callers_and_to_nothing_else_in_a_whole_paid_run(tmp
     ledger = [json.loads(x) for x in (tmp_path / "paid" / "ledger.jsonl").read_text().splitlines()]
     assert ledger[0]["stand_in"] is False and ledger[-1]["event"] == "run_complete"
     text = everything(tmp_path, out, error)  # the command lines of the run and of every caller are in it
-    assert MADE_UP_KEY.encode() not in text and b"the key is" not in text
+    assert MADE_UP_KEY.encode() not in text and MARKER.encode() not in text
     gone(run["pid"], *(c["pid"] for c in callers))
+
+
+@pytest.mark.parametrize("key, code", [(None, 0), (MADE_UP_KEY, 0), ("another-value-9876543210", ANOTHER_KEY),
+                                       (MADE_UP_KEY + "x", ANOTHER_KEY), ("", ANOTHER_KEY)])
+def test_the_made_up_caller_takes_no_key_or_the_made_up_one_and_writes_a_marker(tmp_path, key, code):
+    script = ROOT / "tests" / "annex96_lane4_made_up_caller.py"
+    done = subprocess.run([sys.executable, "-I", "-B", str(script), str(tmp_path), "1", "5"], input=b"x",
+                          env=launching.callers_environment(key), capture_output=True, timeout=ENOUGH)
+    assert done.returncode == code
+    if key and code:
+        assert key.encode() not in everything(tmp_path, done.stdout, done.stderr)
+    if code:
+        assert (done.stdout, done.stderr, list(tmp_path.iterdir())) == (b"", b"", [])
+    else:
+        assert done.stderr.split() == [MARKER.encode()] and MARKER.encode() not in done.stdout
 
 
 def test_with_a_stand_in_no_key_is_needed_and_none_is_passed_on(tmp_path, monkeypatch):
@@ -267,22 +282,6 @@ def test_an_attempt_out_of_turn_or_a_message_that_is_no_request_gets_no_answer(c
         with pytest.raises(pipes.LauncherGone):
             own.attempt(b"x", ENOUGH)
     assert "the launcher stops" in capfd.readouterr().err
-
-
-def test_an_answer_for_another_attempt_is_dropped():
-    """The answer to attempt 1 is on its way at the very moment the run gives it up."""
-    replies_out, replies_in = os.pipe()
-    requests_out, requests_in = os.pipe()
-    own = pipes.Launcher(open(replies_out, "rb", buffering=0), open(requests_in, "wb", buffering=0))
-    with open(replies_in, "wb", buffering=0) as other, open(requests_out, "rb", buffering=0) as asked:
-        assert own.attempt(b"one", 0.05) is None
-        pipes.write(other, pipes.Message(pipes.REPLY, 1, 0, b"the first answer"))
-        pipes.write(other, pipes.Message(pipes.REPLY, 2, 0, b"the second answer"))
-        assert own.attempt(b"two", ENOUGH).content == b"the second answer"
-        assert [pipes.read(asked) for _ in range(3)] == [
-            pipes.Message(pipes.ASK, 1, 0, b"one"), pipes.Message(pipes.GIVE_UP, 1),
-            pipes.Message(pipes.ASK, 2, 0, b"two")]
-    own.close()
 
 
 def test_a_message_that_breaks_off_is_no_message():

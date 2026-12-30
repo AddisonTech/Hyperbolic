@@ -13,6 +13,7 @@ sys.path[:0] = [str(ROOT / "annex96"), str(ROOT / "annex96" / "tools"), str(Path
 
 import annex96_hindsight_fakes as made_up  # noqa: E402
 import harness  # noqa: E402
+import lane4_spending as sp  # noqa: E402
 import run_lane4 as tool  # noqa: E402
 from annex96_lane4_fakes import THREE_DAYS, launcher, patch_the_harness  # noqa: E402
 from lane4_advisor import StandIn  # noqa: E402
@@ -75,7 +76,7 @@ def test_the_proof_needs_a_clean_tree_and_no_command_starts_with_the_key(monkeyp
         tool.prove_command(None)
     monkeypatch.setenv("HYPERBOLIC_ANTHROPIC_KEY", "x")
     for command in (["replay"], ["prompts"], ["two_days"], ["prove"], ["paid", "development", "1", "1"],
-                    ["clear_trip", "x"]):
+                    ["clear_trip", "x"], ["allow_restart", "x", "x"], ["recover", "x"], ["input_size"]):
         with pytest.raises(Refused, match="without it"):
             tool.main(command)
 
@@ -136,7 +137,8 @@ def test_the_first_days_keep_the_whole_horizon_and_stop_before_the_next_step(ran
     count = 48 * 3
     assert tool.rows_that_differ(path, ran["official"][0], count) == {"rows": count, "expected": count, "different": []}
     assert tool.not_branch_1_every_time(tool.decisions(path), [0, 23, 47]) == []
-    assert own.purse.kind == "development"  # broken off, and not finished in the ledger
+    assert own.purse.run is None and own.purse.states == {"a": sp.BETWEEN}  # broken off right after its last decision
+    assert own.purse.runs["a"]["cut"]["cause"] == "error: Stopped"
     own.purse.close()
 
 

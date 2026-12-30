@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "annex96"), str(Path(__file__).parent)]
 
 import lane4_spending as sp  # noqa: E402
-from annex96_lane4_fakes import already_charged, charge_by_hand, patch_the_harness, purse  # noqa: E402
+from annex96_lane4_fakes import Record, already_charged, charge_by_hand, patch_the_harness, purse  # noqa: E402
 from runner import Refused  # noqa: E402
 
 HIGHEST = Fraction(75, 664)
@@ -160,12 +160,15 @@ def test_an_unused_retry_is_released_when_its_call_succeeds(tmp_path):
     assert own.propose(False, SENT).reserve == 351 * CENT
 
 
-def test_a_measurement_run_leaves_the_reserve_when_it_is_finished_and_not_before(tmp_path):
+def test_a_measurement_run_leaves_the_reserve_when_it_is_finished_and_not_before(tmp_path, monkeypatch):
+    record = Record(monkeypatch, tmp_path)
     own = purse(tmp_path, **FULL)
     own.begin("january", 1, "m")
     spend(own, 2)
     own.close()  # broken off
     own = purse(tmp_path, **FULL)
+    assert own.attempts_to_come(False) == 354
+    own.allow_restart("m", record.crash("m"), {})
     assert own.attempts_to_come(False) == 354
     own.begin("january", 1, "again")
     spend(own, 31)
@@ -422,14 +425,14 @@ def test_the_trip_is_worked_out_from_the_numbers_and_not_from_the_word(tmp_path)
 
 
 def test_only_a_registered_entry_clears_a_trip_and_the_ledger_keeps_which(tmp_path, monkeypatch):
-    entry = "2026-12-29: Lane 4, design"
-    assert entry in sp.headings()
+    record = Record(monkeypatch, tmp_path)
     own = purse(tmp_path)
     with pytest.raises(Refused, match="no trip"):
-        own.clear(entry)
+        own.clear("any")
     own.begin("development", 1, "a")
     own.next_call()
     own.settle(own.attempt(1, False, SENT), OVER["cost"])
+    entry = record.trip()
     with pytest.raises(Refused, match="a run is going on"):
         own.clear(entry)
     own.close()
@@ -438,8 +441,9 @@ def test_only_a_registered_entry_clears_a_trip_and_the_ledger_keeps_which(tmp_pa
         with pytest.raises(Refused, match="no entry"):
             own.clear(wrong)
     assert own.clear(entry) == [1]
-    assert json.loads(own.path.read_text().splitlines()[-1]) == {
-        "event": "trip_cleared", "attempts": [1], "entry": entry}
+    line = json.loads(own.path.read_text().splitlines()[-1])
+    assert len(line.pop("entry_sha256")) == 64 and line == {
+        "event": "trip_cleared", "attempts": [1], "tripped_on": "2027-01-05", "entry": entry, "date": "2027-01-05"}
     own.begin("development", 2, "b")
     own.close()
     own = purse(tmp_path)
@@ -469,7 +473,8 @@ def test_the_attempts_leave_the_reserve_with_the_last_decision_and_the_run_is_co
     own.complete(A, B)
     assert own.states == {"m": sp.COMPLETE}
     assert json.loads(own.path.read_text().splitlines()[-1]) == {
-        "event": "run_complete", "run": "m", "hourly_log_sha256": A, "advisor_log_sha256": B}
+        "event": "run_complete", "run": "m", "hourly_log_sha256": A, "advisor_log_sha256": B, "code_commit": None,
+        "date": "2027-01-05"}
 
 
 @pytest.mark.parametrize("kind", ["january", "february"])
@@ -509,10 +514,11 @@ def test_a_paid_development_run_cut_off_between_the_marks_is_never_made_again(tm
     own = paid()
     with pytest.raises(Refused, match="logs not complete"):
         own.begin("development", 1, "b")
-    own.begin("development", 2, "b")
+    with pytest.raises(Refused, match="run 1 is not complete or recovered. Its state: .*logs not complete"):
+        own.begin("development", 2, "b")
 
 
-def test_the_stand_ins_first_ledger_with_its_one_mark_still_reads(tmp_path):
+def test_the_stand_ins_ledger_as_it_was_before_its_lines_had_dates_still_reads(tmp_path):
     (tmp_path / "ledger.jsonl").write_text("\n".join((
         '{"ledger":"lane 4, stand in, simulated costs","stand_in":true,"maximum_per_attempt":"1/100",'
         '"price_in_per_million":"1","price_out_per_million":"5"}',
@@ -522,11 +528,17 @@ def test_the_stand_ins_first_ledger_with_its_one_mark_still_reads(tmp_path):
         '{"event":"run_started","run":"proof","kind":"development","number":1}',
         '{"event":"attempt","run":"proof","id":2,"day":1,"retry":false,"charged":"1/100"}',
         '{"event":"settled","run":"proof","id":2,"tokens_in":1000,"tokens_out":100,"charged":"3/2000"}',
-        '{"event":"run_finished","run":"proof"}')) + "\n")
+        '{"event":"run_finished","run":"proof"}',
+        '{"event":"run_started","run":"second proof","kind":"development","number":1}',
+        '{"event":"attempt","run":"second proof","id":3,"day":1,"retry":false,"bytes":5000,"charged":"1/100"}',
+        '{"event":"settled","run":"second proof","id":3,"tokens_in":1000,"tokens_out":100,"charged":"3/2000"}',
+        '{"event":"decisions_finished","run":"second proof"}',
+        '{"event":"run_complete","run":"second proof","hourly_log_sha256":"' + A + '","advisor_log_sha256":"' + B + '"}',
+    )) + "\n")
     before = (tmp_path / "ledger.jsonl").read_bytes()
     own = purse(tmp_path, **FULL)
-    assert own.charged == Fraction(3, 1000) and own.tripped == []
-    assert own.states == {"two_days": sp.STARTED, "proof": sp.ONE_MARK}
+    assert own.charged == Fraction(9, 2000) and own.tripped == []
+    assert own.states == {"two_days": sp.STARTED, "proof": sp.ONE_MARK, "second proof": sp.COMPLETE}
     own.begin("development", 1, "new")
     finish(own)
     own.close()

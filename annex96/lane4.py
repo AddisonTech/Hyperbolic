@@ -18,11 +18,13 @@ its own fields are an hour old. held_now() is the planner's rule applied to the 
 It reads and changes nothing. What the planner then logs for the hour has to be the same counts, or the run stops.
 
 A run is started by lane4_launcher.py, and stops at its next hour if the launcher is gone. It is marked complete in the
-ledger only here, in run(), once the harness has written, closed and hashed the hourly log.
+ledger only here, in run(), once the harness has written, closed and hashed the hourly log. However else it ends, the
+ledger is told why, unless this process is ended without a word.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from typing import Mapping
@@ -38,6 +40,17 @@ from runner import Refused
 from scorer import COMFORT_HIGH_C, COMFORT_LOW_C, HOURS
 
 KEY = "HYPERBOLIC_ANTHROPIC_KEY"
+CODE = ("harness.py", "hindsight.py", "lane3.py", "lane3_parameters.json", "lane4.py", "lane4_advisor.py",
+        "lane4_caller.py", "lane4_entries.py", "lane4_input.py", "lane4_launcher.py", "lane4_pipes.py",
+        "lane4_prompts.py", "lane4_recovery.py", "lane4_settings.py", "lane4_size.py", "lane4_spending.py",
+        "lane4_stand_in.py", "lane5.py", "mpc.py", "runner.py", "scorer.py", "tools/fingerprint.py",
+        "tools/run_hindsight.py", "tools/run_lane4.py")
+
+
+def code_sha256() -> str:
+    """Of every file a run is made with, whatever line ends git gave them here. The commit alone cannot say whether the
+    code is the same, since an entry in PREREG.md changes the commit too."""
+    return hashlib.sha256(b"".join((harness.HERE / f).read_bytes().replace(b"\r\n", b"\n") for f in CODE)).hexdigest()
 
 
 def refuse_the_key(environment: Mapping[str, str] | None = None) -> None:
@@ -124,10 +137,13 @@ def run(advisor: Advisor, path: Path, *, run_number: int = 1, official: bool = F
     if official and advisor.caller.stand_in:
         raise Refused("a run with a stand in is never official")
     controller = Lane4(advisor, parameters)
-    advisor.begin(path)
     try:
+        advisor.begin(path, code_sha256())
         result = harness.run(controller, path, run_number=run_number, official=official, start=start)
         advisor.complete(result["path"], result["sha256"])
         return result
+    except BaseException as error:  # Ctrl+C too
+        advisor.interrupted(error)
+        raise
     finally:
         advisor.close()

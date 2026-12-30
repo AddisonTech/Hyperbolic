@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import os
 import socket
 import sys
@@ -18,6 +19,7 @@ sys.path[:0] = [p for p in (str(ROOT / "annex96"), str(ROOT / "annex96" / "tools
 import harness  # noqa: E402
 import lane3  # noqa: E402
 import lane4_advisor as adv  # noqa: E402
+import lane4_entries as entries  # noqa: E402
 import lane4_launcher  # noqa: E402
 import lane4_pipes  # noqa: E402
 import lane4_prompts  # noqa: E402
@@ -29,8 +31,9 @@ COSTS = {"maximum": "0.01", "price_in": 1, "price_out": 5}
 THREE_DAYS = {**sp.SCHEDULED, "development": 3}
 NAMES = ("resstock-amy2018-2021-release-1-112208", "resstock-amy2018-2021-release-1-4421")
 CALLER = "lane4_caller.py"
-FILES = ("lane4.py", "lane4_advisor.py", CALLER, "lane4_input.py", "lane4_launcher.py", "lane4_pipes.py",
-         "lane4_prompts.py", "lane4_settings.py", "lane4_spending.py", "lane4_stand_in.py", "tools/run_lane4.py")
+FILES = ("lane4.py", "lane4_advisor.py", CALLER, "lane4_entries.py", "lane4_input.py", "lane4_launcher.py",
+         "lane4_pipes.py", "lane4_prompts.py", "lane4_recovery.py", "lane4_settings.py", "lane4_size.py",
+         "lane4_spending.py", "lane4_stand_in.py", "tools/run_lane4.py")
 OPEN = []  # the launchers of the tests so far
 
 
@@ -77,8 +80,12 @@ def hours(homes=NAMES, days=3, change=None):
     return out
 
 
+TODAY = "2027-01-05"  # in the ledgers of the tests, whatever day it is
+
+
 def purse(folder, **changes):
-    return sp.Purse(Path(folder) / "ledger.jsonl", **{**COSTS, "stand_in": True, "scheduled": THREE_DAYS, **changes})
+    return sp.Purse(Path(folder) / "ledger.jsonl", **{
+        **COSTS, "stand_in": True, "scheduled": THREE_DAYS, "today": lambda: datetime.date.fromisoformat(TODAY), **changes})
 
 
 def launcher(answers=(1,), usage=(1000, 100), command=None, environment=None):
@@ -116,6 +123,40 @@ def charge_by_hand(own, amount):
     """A charge that no attempt within the limits could bring about once a run has begun. The check at the start of a
     run and the tripwire come before it. The check before every attempt has to hold by itself as well."""
     own.costs[len(own.costs) + 1] = Fraction(amount)
+
+
+def paid_purse(day=TODAY):
+    """The paid ledger's own rules. Its place has to be in the test's folder already."""
+    assert "annex96_runs" not in str(sp.PAID)
+    return sp.Purse(sp.PAID, "0.01", 1, 5, stand_in=False, today=lambda: datetime.date.fromisoformat(day))
+
+
+class Record:
+    """A made up PREREG.md in the test's folder, which entries can be added to."""
+
+    def __init__(self, monkeypatch, folder):
+        self.path = Path(folder) / "PREREG.md"
+        self.path.write_bytes(b"# A made up record\n")
+        monkeypatch.setattr(entries, "PREREG", self.path)
+
+    def add(self, heading, **said):
+        """An entry with a line for everything that is said. Underscores in a name stand for spaces."""
+        lines = [f"- **{name.replace('_', ' ')}:** {text}" for name, text in said.items() if text is not None]
+        with open(self.path, "ab") as file:
+            file.write("\n".join(["", f"### {heading}", "", *lines, ""]).encode("utf-8"))
+        return heading
+
+    def trip(self, heading="2027-01-05: The trip was reviewed", **changes):
+        return self.add(heading, **{"Tripped_attempts": "1", "Finding": "made up", "Reason_to_go_on": "made up",
+                                    **changes})
+
+    def crash(self, run, heading="2027-01-05: A run was cut off", **changes):
+        return self.add(heading, **{"Run_cut_off": f"`{run}`", "Cause": "loss of power", "What_happened": "made up",
+                                    **changes})
+
+    def fault(self, run, heading="2027-01-05: The model was not reached", **changes):
+        return self.add(heading, **{"Run_cut_off": run, "Cause": "fault in the infrastructure", "Fault": "made up",
+                                    "Corrected_by": "made up", **changes})
 
 
 def write_prompts(monkeypatch):

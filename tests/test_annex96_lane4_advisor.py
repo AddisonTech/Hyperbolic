@@ -2,6 +2,7 @@
 limit, the stop reason and the advisor's log."""
 
 import ast
+import dataclasses
 import hashlib
 import json
 import sys
@@ -14,10 +15,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "annex96"), str(Path(__file__).parent)]
 
+import harness  # noqa: E402
 import lane4_advisor as adv  # noqa: E402
 import lane4_launcher  # noqa: E402
 import lane4_prompts  # noqa: E402
 import lane4_settings as settings  # noqa: E402
+import lane4_spending as sp  # noqa: E402
 import lane4_stand_in as stand_in  # noqa: E402
 from annex96_lane4_fakes import (CALLER, FILES, advisor, already_charged, charge_by_hand, launcher,  # noqa: E402
                                  patch_the_harness, purse, write_prompts)
@@ -398,3 +401,134 @@ def test_a_run_that_development_can_not_afford_leaves_no_log(tmp_path):
     with pytest.raises(Refused, match="does not fit"):
         own.begin(tmp_path / "b.jsonl")
     assert not (tmp_path / "b.advisor.jsonl").exists()
+
+
+# A development run that cannot reach the model
+
+NOTHING = adv.Answer(problem=adv.NO_REPLY, failure="connection_failed")
+REPLY = adv.Answer(reply='{"branch": 6, "reason": "x"}')
+INVALID = adv.Answer(reply="SECRET")
+USAGE = adv.Answer(problem=adv.NO_REPLY, usage={"tokens_in": 10, "tokens_out": 0})
+USELESS = adv.Answer(problem=adv.NO_REPLY, usage={"tokens_in": "10", "tokens_out": 0})
+
+
+def told(monkeypatch, folder, answers, **changes):
+    """An advisor whose attempts come back like this."""
+    left, own = list(answers), advisor(folder, **changes)
+    monkeypatch.setattr(adv, "ask", lambda *a: left.pop(0))
+    own.begin(folder / "a.jsonl")
+    return own
+
+
+@pytest.mark.parametrize("second", [NOTHING, USELESS, adv.Answer(problem=adv.TIMED_OUT)])
+def test_a_development_run_stops_when_nothing_came_back_from_its_first_call_and_the_retry(tmp_path, monkeypatch, second):
+    own = told(monkeypatch, tmp_path, [NOTHING, second])
+    with pytest.raises(adv.ModelNotReached) as error:
+        own.decide(1, 0, BLOCK)
+    own.interrupted(error.value)
+    records = [json.loads(x) for x in (tmp_path / "a.advisor.jsonl").read_text().splitlines()[1:]]
+    assert [r["record"] for r in records] == ["call", "retry"]  # nothing was decided
+    assert records[0]["failure"] == "connection_failed" and [r["charged_dollars"] for r in records] == [0.01, 0.01]
+    cut = own.purse.runs["a"]["cut"]
+    assert cut["cause"] == sp.NOT_REACHED and cut["attempts"] == [1, 2] and cut["charged"] == "1/50"
+    assert own.purse.states == {"a": sp.STARTED}
+
+
+@pytest.mark.parametrize("answers", [
+    (NOTHING, INVALID), (INVALID, NOTHING), (NOTHING, USAGE), (USAGE, NOTHING), (NOTHING, REPLY)])
+def test_a_reply_or_a_usage_report_on_either_attempt_rules_that_out(tmp_path, monkeypatch, answers):
+    own = told(monkeypatch, tmp_path, answers)
+    assert own.decide(1, 0, BLOCK) == (6 if REPLY in answers else 1) and own.counts["scheduled_decisions"] == 1
+
+
+def test_a_refused_attempt_is_not_one_that_came_back_with_nothing(tmp_path):
+    used, log, own = days(tmp_path, ("no_reply",), usage=None, charged_after_the_first="71.46")
+    assert used == [1, 1, 1] and [r["record"] for r in log] == ["call", "refused", "decision", "decision", "decision"]
+    assert log[0]["problem"] == adv.NO_REPLY and log[0]["tokens_in"] is None and own.counts["refused_attempts"] == 1
+
+
+def test_it_is_only_about_the_first_scheduled_call(tmp_path, monkeypatch):
+    own = told(monkeypatch, tmp_path, [REPLY, NOTHING, NOTHING])
+    assert [own.decide(day, step, BLOCK) for day, step in ((1, 0), (2, 23))] == [6, 1]
+
+
+@pytest.mark.parametrize("kind", ["january", "february"])
+def test_a_measurement_run_follows_the_ordinary_fallback(tmp_path, monkeypatch, kind):
+    own = told(monkeypatch, tmp_path, [NOTHING, NOTHING, REPLY], kind=kind)
+    assert [own.decide(day, step, BLOCK) for day, step in ((1, 0), (2, 23))] == [1, 6] and not own.stopped
+
+
+# What a caller says about its request
+
+@pytest.mark.parametrize("said, logged", [
+    ({}, (None, None, None)), ({"http_status": 529, "failure": "overloaded_error"}, (None, 529, "overloaded_error")),
+    ({"stop_reason": "end_turn", "http_status": 200, "failure": None}, ("end_turn", 200, None)),
+    ({"stop_reason": ["SECRET"], "http_status": "SECRET", "failure": "SECRET"}, (None, None, "other")),
+    ({"http_status": True, "failure": ["SECRET"]}, (None, None, "other")),
+    ({"http_status": 1e3, "failure": 7}, (None, None, "other"))])
+def test_the_status_and_the_failure_are_logged_and_nothing_else_a_caller_could_put_there(said, logged):
+    assert tuple(adv.observed(said).values()) == logged and tuple(adv.observed(said)) == adv.OBSERVED
+
+
+def test_the_observations_change_no_rule(tmp_path, monkeypatch):
+    """The same two replies with every kind of failure beside them."""
+    for number, failure in enumerate((None, *settings.FAILURES)):
+        folder = tmp_path / str(number)
+        folder.mkdir()
+        about = {"http_status": 200, "failure": failure, "stop_reason": "max_tokens"}
+        own = told(monkeypatch, folder, [dataclasses.replace(INVALID, **about), dataclasses.replace(REPLY, **about)])
+        assert own.decide(1, 0, BLOCK) == 6
+        records = [json.loads(x) for x in (folder / "a.advisor.jsonl").read_text().splitlines()[1:]]
+        assert [(r["http_status"], r["failure"]) for r in records] == [(200, failure)] * 2 + [(None, None)]
+        assert own.counts["attempts_at_the_output_limit"] == 2
+
+
+# The marks
+
+def test_every_record_is_on_the_disk_before_the_first_mark_is_written(tmp_path, monkeypatch):
+    own, order = told(monkeypatch, tmp_path, [REPLY] * 3), []
+    log, ledger, write = own.log.file.fileno(), own.purse.file.fileno(), own.purse.write
+    monkeypatch.setattr(adv.os, "fsync", lambda number: order.append({log: "log", ledger: "ledger"}[number]))
+    monkeypatch.setattr(own.purse, "write", lambda line: order.append(line["event"]) or write(line))
+    for day, step in ((1, 0), (2, 23), (3, 47)):
+        own.decide(day, step, BLOCK)
+    assert order[-4:] == ["log", "log", "decisions_finished", "ledger"]
+    assert order.count("log") == 6 and order.count("decisions_finished") == 1
+
+
+def finished(folder, monkeypatch):
+    own = told(monkeypatch, folder, [REPLY] * 3)
+    for day, step in ((1, 0), (2, 23), (3, 47)):
+        own.decide(day, step, BLOCK)
+    own.finish()
+    (folder / "a.jsonl").write_text("made up")
+    return own, adv.file_sha256(folder / "a.jsonl")
+
+
+def test_the_second_mark_has_the_hashes_and_the_commit(tmp_path, monkeypatch):
+    own, sha = finished(tmp_path, monkeypatch)
+    own.complete(tmp_path / "a.jsonl", sha)
+    line = json.loads(own.purse.path.read_text().splitlines()[-1])
+    assert line["event"] == "run_complete" and line["code_commit"] == "0" * 40 and line["hourly_log_sha256"] == sha
+
+
+@pytest.mark.parametrize("change, why", [
+    (lambda p, folder: p.setattr(harness, "code_state", lambda: ("1" * 40, True)), "code is at commit 1111"),
+    (lambda p, folder: p.setattr(harness, "code_state", lambda: ("0" * 40, False)), "tree is not clean"),
+    (lambda p, folder: (folder / "a.jsonl").write_text("other"), "the hourly log is not what it was"),
+    (lambda p, folder: (folder / "a.advisor.jsonl").write_text("other"), "the advisor's log is not what it was")])
+def test_the_second_mark_is_not_written_if_anything_is_different(tmp_path, monkeypatch, change, why):
+    own, sha = finished(tmp_path, monkeypatch)
+    change(monkeypatch, tmp_path)
+    with pytest.raises(adv.CompletionFailed, match=why) as error:
+        own.complete(tmp_path / "a.jsonl", sha)
+    own.interrupted(error.value)
+    assert own.purse.states == {"a": sp.BETWEEN} and why.split()[-1] in own.purse.runs["a"]["cut"]["cause"]
+
+
+def test_a_tree_that_was_not_clean_at_the_start_gives_no_second_mark(tmp_path, monkeypatch):
+    monkeypatch.setattr(harness, "code_state", lambda: ("0" * 40, False))
+    own, sha = finished(tmp_path, monkeypatch)
+    monkeypatch.setattr(harness, "code_state", lambda: ("0" * 40, True))
+    with pytest.raises(adv.CompletionFailed, match="the tree was not clean"):
+        own.complete(tmp_path / "a.jsonl", sha)

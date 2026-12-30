@@ -7,6 +7,8 @@ import datetime
 import io
 import json
 import os
+import socket
+import ssl
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -33,7 +35,11 @@ MADE_UP_KEY = "made-up-key-for-the-tests-0123456789"
 SOURCE = (ROOT / "annex96" / "lane4_caller.py").read_text(encoding="utf-8")
 PROMPT, BLOCK = "A made up prompt. \u00e9\n", '{\n"made":"up"\n}\n' + " " * 1000
 GOOD = '{"branch": 5, "reason": "a warm day"}'
-NOTHING = {"reply": None, "usage": None, "stop_reason": None}
+OK = {"http_status": 200, "failure": None}
+
+
+def nothing(status, failure):
+    return {"reply": None, "usage": None, "stop_reason": None, "http_status": status, "failure": failure}
 
 
 @pytest.fixture(autouse=True)
@@ -45,8 +51,9 @@ def no_simulator(monkeypatch):
 class Wire:
     """In place of the network: one made up answer for every connection, and all that was sent."""
 
-    def __init__(self, status=200, body=b"", headers=(), error=None, when="connect"):
+    def __init__(self, status=200, body=b"", headers=(), error=None, when="connect", missing=0):
         self.status, self.body, self.headers, self.error, self.when = status, body, headers, error, when
+        self.missing = missing  # bytes that are promised and never come
         self.connections, self.sent = [], []
 
     def connect(self, connection):
@@ -64,7 +71,7 @@ class Wire:
     def makefile(self, *args, **kwargs):
         if self.error:
             raise self.error
-        head = [f"HTTP/1.1 {self.status} Made up", f"Content-Length: {len(self.body)}", "request-id: req_made_up",
+        head = [f"HTTP/1.1 {self.status} Made up", f"Content-Length: {len(self.body) + self.missing}", "request-id: req_made_up",
                 *self.headers]
         return io.BytesIO("\r\n".join(head).encode() + b"\r\n\r\n" + self.body)
 
@@ -112,58 +119,58 @@ ERROR = json.dumps({"type": "error", "error": {"type": "made_up", "message": "ER
 # name: the made up answer, what the caller returns, what the run makes of it, and what the attempt is charged
 CASES = {
     "a good answer": (
-        Wire(body=message([THINKING, *text(GOOD)])), {"reply": GOOD, "usage": COUNTED, "stop_reason": "end_turn"},
+        Wire(body=message([THINKING, *text(GOOD)])), {"reply": GOOD, "usage": COUNTED, "stop_reason": "end_turn", **OK},
         None, 0.0176),
     "text in several blocks": (
         Wire(body=message([*text(GOOD[:9]), THINKING, *text(GOOD[9:])])),
-        {"reply": GOOD, "usage": COUNTED, "stop_reason": "end_turn"}, None, 0.0176),
-    "a body that is not JSON": (Wire(body=b"<html>ERROR BODY</html>"), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "a body that is no object": (Wire(body=b"[1]"), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "a body that is not text": (Wire(body=b"\xff\xfe\x00{"), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "401": (Wire(401, ERROR), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "429": (Wire(429, ERROR, ["Retry-After: 0"]), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "500": (Wire(500, ERROR), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "503 with a time to retry": (Wire(503, ERROR, ["Retry-After: 0"]), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "201 with a good body": (Wire(201, message(text(GOOD))), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "a timeout": (Wire(error=TimeoutError(MADE_UP_KEY), when="answer"), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "a connection error": (Wire(error=ConnectionRefusedError(MADE_UP_KEY)), NOTHING, adv.NO_REPLY, MAXIMUM),
+        {"reply": GOOD, "usage": COUNTED, "stop_reason": "end_turn", **OK}, None, 0.0176),
+    "a body that is not JSON": (Wire(body=b"<html>ERROR BODY</html>"), nothing(200, "unreadable_response"), adv.NO_REPLY, MAXIMUM),
+    "a body that is no object": (Wire(body=b"[1]"), nothing(200, "unreadable_response"), adv.NO_REPLY, MAXIMUM),
+    "a body that is not text": (Wire(body=b"\xff\xfe\x00{"), nothing(200, "unreadable_response"), adv.NO_REPLY, MAXIMUM),
+    "401": (Wire(401, ERROR), nothing(401, "other"), adv.NO_REPLY, MAXIMUM),
+    "429": (Wire(429, ERROR, ["Retry-After: 0"]), nothing(429, "other"), adv.NO_REPLY, MAXIMUM),
+    "500": (Wire(500, ERROR), nothing(500, "other"), adv.NO_REPLY, MAXIMUM),
+    "503 with a time to retry": (Wire(503, ERROR, ["Retry-After: 0"]), nothing(503, "other"), adv.NO_REPLY, MAXIMUM),
+    "201 with a good body": (Wire(201, message(text(GOOD))), nothing(201, "other"), adv.NO_REPLY, MAXIMUM),
+    "a timeout": (Wire(error=socket.timeout(MADE_UP_KEY), when="answer"), nothing(None, "no_response_timeout"), adv.NO_REPLY, MAXIMUM),
+    "a connection error": (Wire(error=ConnectionRefusedError(MADE_UP_KEY)), nothing(None, "connection_failed"), adv.NO_REPLY, MAXIMUM),
     "a connection that is cut": (
-        Wire(error=ConnectionResetError(MADE_UP_KEY), when="answer"), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "a redirect": (Wire(307, ERROR, ["Location: https://example.invalid/v1/messages"]), NOTHING, adv.NO_REPLY, MAXIMUM),
-    "a redirect to itself": (Wire(302, ERROR, [f"Location: {caller.ADDRESS}"]), NOTHING, adv.NO_REPLY, MAXIMUM),
+        Wire(error=ConnectionResetError(MADE_UP_KEY), when="answer"), nothing(None, "connection_failed"), adv.NO_REPLY, MAXIMUM),
+    "a redirect": (Wire(307, ERROR, ["Location: https://example.invalid/v1/messages"]), nothing(307, "other"), adv.NO_REPLY, MAXIMUM),
+    "a redirect to itself": (Wire(302, ERROR, [f"Location: {caller.ADDRESS}"]), nothing(302, "other"), adv.NO_REPLY, MAXIMUM),
     "cut off at the limit and valid": (
         Wire(body=message(text(GOOD), "max_tokens", {"input_tokens": 900, "output_tokens": 2800})),
-        {"reply": GOOD, "usage": {"tokens_in": 900, "tokens_out": 2800}, "stop_reason": "max_tokens"}, None, 0.0596),
+        {"reply": GOOD, "usage": {"tokens_in": 900, "tokens_out": 2800}, "stop_reason": "max_tokens", **OK}, None, 0.0596),
     "cut off at the limit and invalid": (
         Wire(body=message(text(GOOD[:20]), "max_tokens", {"input_tokens": 900, "output_tokens": 2800})),
-        {"reply": GOOD[:20], "usage": {"tokens_in": 900, "tokens_out": 2800}, "stop_reason": "max_tokens"},
+        {"reply": GOOD[:20], "usage": {"tokens_in": 900, "tokens_out": 2800}, "stop_reason": "max_tokens", **OK},
         adv.INVALID, 0.0596),
     "no text block": (
         Wire(body=message([THINKING], "max_tokens", {"input_tokens": 900, "output_tokens": 2800})),
-        {"reply": None, "usage": {"tokens_in": 900, "tokens_out": 2800}, "stop_reason": "max_tokens"},
+        {"reply": None, "usage": {"tokens_in": 900, "tokens_out": 2800}, "stop_reason": "max_tokens", **OK},
         adv.NO_REPLY, 0.0596),
     "a refusal": (
         Wire(body=message([], "refusal", stop_details={"category": "SECRET"})),
-        {"reply": None, "usage": COUNTED, "stop_reason": "refusal"}, adv.NO_REPLY, 0.0176),
+        {"reply": None, "usage": COUNTED, "stop_reason": "refusal", **OK}, adv.NO_REPLY, 0.0176),
     "no usage": (
-        Wire(body=message(text(GOOD), usage=None)), {"reply": GOOD, "usage": None, "stop_reason": "end_turn"},
+        Wire(body=message(text(GOOD), usage=None)), {"reply": GOOD, "usage": None, "stop_reason": "end_turn", **OK},
         None, MAXIMUM),
     "usage that is no count": (
         Wire(body=message(text(GOOD), usage={"input_tokens": 900, "output_tokens": "700"})),
-        {"reply": GOOD, "usage": None, "stop_reason": "end_turn"}, None, MAXIMUM),
+        {"reply": GOOD, "usage": None, "stop_reason": "end_turn", **OK}, None, MAXIMUM),
     "input tokens in a cache": (
         Wire(body=message(text(GOOD), usage={"input_tokens": 100, "output_tokens": 700,
                                              "cache_creation_input_tokens": 500, "cache_read_input_tokens": 300})),
-        {"reply": GOOD, "usage": COUNTED, "stop_reason": "end_turn"}, None, 0.0176),
+        {"reply": GOOD, "usage": COUNTED, "stop_reason": "end_turn", **OK}, None, 0.0176),
     "no input tokens in a cache": (
         Wire(body=message(text(GOOD), usage={"input_tokens": 900, "output_tokens": 700,
                                              "cache_creation_input_tokens": None, "cache_read_input_tokens": 0})),
-        {"reply": GOOD, "usage": COUNTED, "stop_reason": "end_turn"}, None, 0.0176),
+        {"reply": GOOD, "usage": COUNTED, "stop_reason": "end_turn", **OK}, None, 0.0176),
     "usage above the maximum": (
         Wire(body=message(text(GOOD), usage={"input_tokens": 900, "output_tokens": 5400})),
-        {"reply": GOOD, "usage": {"tokens_in": 900, "tokens_out": 5400}, "stop_reason": "end_turn"}, None, 0.1116),
+        {"reply": GOOD, "usage": {"tokens_in": 900, "tokens_out": 5400}, "stop_reason": "end_turn", **OK}, None, 0.1116),
     "a stop reason that is no text": (
-        Wire(body=message(text(GOOD), 7)), {"reply": GOOD, "usage": COUNTED, "stop_reason": None}, None, 0.0176),
+        Wire(body=message(text(GOOD), 7)), {"reply": GOOD, "usage": COUNTED, "stop_reason": None, **OK}, None, 0.0176),
 }
 
 
@@ -231,6 +238,64 @@ def test_what_the_run_makes_of_it_and_what_it_is_charged(tmp_path, monkeypatch, 
     assert own.propose(True, size).fits != bool(own.tripped)
 
 
+# The status and the kind of failure
+
+def error_body(kind, **more):
+    return json.dumps({"type": "error", "error": {"type": kind, "message": f"SECRET {MADE_UP_KEY}"},
+                       "request_id": "req_made_up", **more}).encode()
+
+
+PROVIDERS = {"invalid_request_error": 400, "authentication_error": 401, "billing_error": 402, "permission_error": 403,
+             "not_found_error": 404, "conflict_error": 409, "request_too_large": 413, "rate_limit_error": 429,
+             "api_error": 500, "timeout_error": 504, "overloaded_error": 529}
+OWN = ("no_response_timeout", "connection_failed", "tls_failed", "unreadable_response", "other")
+POOL = urllib3.connection.HTTPSConnection("api.anthropic.com")
+FAILURES = {
+    **{f"the provider says {word}": (lambda word=word, status=status: Wire(status, error_body(word)), status, word)
+       for word, status in PROVIDERS.items()},
+    "the provider's word comes with another status": (lambda: Wire(500, error_body("overloaded_error")), 500,
+                                                      "overloaded_error"),
+    "an error that comes with status 200": (lambda: Wire(200, error_body("api_error")), 200, "api_error"),
+    **{f"the provider uses the caller's own {word}": (lambda word=word: Wire(400, error_body(word)), 400, "other")
+       for word in OWN},
+    "a type that is not on the list": (lambda: Wire(418, error_body("SECRET_new_error")), 418, "other"),
+    "a type that is no text": (lambda: Wire(400, error_body(["api_error"])), 400, "other"),
+    "an error without a type": (lambda: Wire(400, b'{"type":"error","error":"SECRET"}'), 400, "other"),
+    "an object that is no error": (lambda: Wire(400, b'{"SECRET":1}'), 400, "other"),
+    "an error page": (lambda: Wire(502, b"<html>SECRET</html>"), 502, "unreadable_response"),
+    "an answer without content": (lambda: Wire(200, b'{"type":"message"}'), 200, "unreadable_response"),
+    "an answer that breaks off": (lambda: Wire(200, message(text(GOOD)), missing=9), 200, "unreadable_response"),
+    "an error that breaks off": (lambda: Wire(529, error_body("overloaded_error"), missing=9), 529,
+                                 "unreadable_response"),
+    "no connection in time": (lambda: Wire(error=urllib3.exceptions.ConnectTimeoutError(POOL, MADE_UP_KEY)), None,
+                              "no_response_timeout"),
+    "no answer in time": (lambda: Wire(error=socket.timeout(MADE_UP_KEY), when="answer"), None, "no_response_timeout"),
+    "the system gives the connection up": (lambda: Wire(error=TimeoutError(MADE_UP_KEY), when="answer"), None,
+                                           "connection_failed"),
+    "no such host": (lambda: Wire(error=urllib3.exceptions.NewConnectionError(POOL, MADE_UP_KEY)), None,
+                     "connection_failed"),
+    "a certificate that is refused": (lambda: Wire(error=ssl.SSLCertVerificationError(MADE_UP_KEY)), None, "tls_failed"),
+    "an error of another kind": (lambda: Wire(error=RuntimeError(MADE_UP_KEY)), None, "other"),
+}
+
+
+@pytest.mark.parametrize("name", FAILURES)
+def test_every_failure_has_its_status_and_one_word_from_the_list_and_no_text(monkeypatch, name):
+    wire, status, word = FAILURES[name]
+    wire = wire()
+    code, out = run(monkeypatch, wire)  # which also looks for the key in both outputs
+    assert code == 0 and json.loads(out) == nothing(status, word) and len(wire.connections) == 1
+    assert "SECRET" not in out and "req_made_up" not in out
+
+
+def test_the_table_above_has_all_sixteen_words_and_the_lists_are_the_registered_ones():
+    assert {word for _, _, word in FAILURES.values()} == {*PROVIDERS, *OWN} == set(settings.FAILURES)
+    assert caller.PROVIDER_FAILURES == tuple(PROVIDERS) and caller.OWN_FAILURES == OWN
+    assert settings.FAILURES == caller.PROVIDER_FAILURES + caller.OWN_FAILURES and len(settings.FAILURES) == 16
+    registered = (ROOT / "annex96" / "PREREG.md").read_text(encoding="utf-8")
+    assert all(f"`{word}`" in registered for word in settings.FAILURES)
+
+
 # What it checks before anything is sent
 
 def first_line(**changes):
@@ -295,7 +360,7 @@ def test_a_key_that_no_header_can_carry_is_in_no_error(monkeypatch, capfd):
     with monkeypatch.context() as patch:
         patch.setattr(sys.modules[__name__], "MADE_UP_KEY", MADE_UP_KEY + "\n")
         code, out = run(monkeypatch, wire)
-    assert code == 0 and json.loads(out) == NOTHING and wire.sent in ([], [b""])
+    assert code == 0 and json.loads(out) == nothing(None, "other") and wire.sent in ([], [b""])
     assert capfd.readouterr() == ("", "")
 
 
@@ -368,11 +433,11 @@ def test_the_file_has_one_address_and_one_place_that_sends():
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     sends = [n for n in calls if isinstance(n.func, ast.Attribute) and n.func.attr in (
         "post", "get", "request", "send", "put", "patch", "delete", "head", "options") and ast.unparse(n.func)
-             not in ("os.environ.get", "said.get", "usage.get", "b.get")]
+             not in ("os.environ.get", "said.get", "usage.get", "b.get", "error.get")]
     assert [ast.unparse(n.func) for n in sends] == ["session.post"]
     how = {k.arg: ast.unparse(k.value) for k in sends[0].keywords}
     assert ast.unparse(sends[0].args[0]) == "ADDRESS" and how["verify"] == "True" and how["allow_redirects"] == "False"
-    assert set(how) == {"data", "timeout", "verify", "allow_redirects", "headers"}
+    assert set(how) == {"data", "timeout", "verify", "allow_redirects", "stream", "headers"}
     assert "session.trust_env = False" in SOURCE and "HTTPAdapter(max_retries=0)" in SOURCE
     assert not [n for n in ast.walk(tree) if isinstance(n, (ast.While, ast.AsyncFor))]
 
