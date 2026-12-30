@@ -192,12 +192,17 @@ def request(prompt: Prompt, block: bytes, model_settings: Mapping[str, Any]) -> 
     return json.dumps(first, separators=(",", ":"), allow_nan=False).encode("ascii") + b"\n" + text + block
 
 
+def no_answer_within(limit: float) -> str:
+    """What the log says of an attempt that was given up at the time limit. The recovery compares with it."""
+    return f"no answer within {limit:g} seconds"
+
+
 def ask(launcher: Launcher, sent: bytes, limit: float) -> Answer:
     """One attempt, made by one caller that the launcher starts. It is given up when the limit is reached. CannotGoOn
     if no other attempt may follow."""
     came = launcher.attempt(sent, limit)
     if came is None:
-        return Answer(problem=TIMED_OUT, why=f"no answer within {limit:g} seconds")
+        return Answer(problem=TIMED_OUT, why=no_answer_within(limit))
     if came.kind == NO_START:
         return Answer(problem=NO_REPLY, why=f"the caller did not start: {came.content.decode('ascii')}")
     try:

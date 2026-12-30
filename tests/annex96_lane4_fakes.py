@@ -165,6 +165,6 @@ class Record:
 
 
 def write_prompts(monkeypatch):
-    """Made up texts in place of the five prompts, which nobody has written."""
+    """Made up texts in place of the registered ones."""
     monkeypatch.setattr(lane4_prompts, "SHARED", "A made up shared part. \u00e9\n")
     monkeypatch.setattr(lane4_prompts, "GUIDANCE", {n: f"Made up guidance {n}." for n in range(1, 6)})

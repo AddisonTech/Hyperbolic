@@ -39,15 +39,16 @@ def no_simulator(monkeypatch):
     patch_the_harness(monkeypatch)
 
 
-def run_until(folder, step, how, plan=None, answers=ANSWERS, usage=(1000, 100)):
+def run_until(folder, step, how, plan=None, answers=ANSWERS, usage=(1000, 100), counts=None, **more):
     """A run that ends at a step after its last decision, and the parameters it was made with. Without a step it ends
-    right after the last decision, before the hour of that decision is written down."""
+    right after the last decision, before the hour of that decision is written down. `counts` is given what the run
+    itself would have reported about its attempts."""
     with pytest.MonkeyPatch.context() as patch:
         patch_the_harness(patch)
         if plan:
             patch.setattr(mpc.Planner, "plan", plan)
         env, parameters = made_up.make()
-        own, act = advisor(folder, answers, usage), lane4.Lane4.act
+        own, act = advisor(folder, answers, usage, **more), lane4.Lane4.act
 
         def ends(self, shown):
             if shown.step == step:
@@ -62,6 +63,8 @@ def run_until(folder, step, how, plan=None, answers=ANSWERS, usage=(1000, 100)):
             patch.setattr(adv.Advisor, "interrupted", lambda self, error: None)
         with pytest.raises(type(how)):
             lane4.run(own, folder / "a.jsonl", parameters=parameters, start=lambda: env)
+        if counts is not None:
+            counts.update(own.counts)
         own.close()
         own.purse.close()
     return parameters
@@ -273,6 +276,17 @@ def places_changed(one, two):
     return lines_changed(change_them)
 
 
+def says(lines, number, reply, **values):
+    """Another reply, with everything the log says of it in order, so that only the day's decision can disagree."""
+    branch = recovery.branch_of({"reply": reply})
+    problem = None if branch is not None else adv.NO_REPLY if reply is None else adv.INVALID
+    put(lines, number, reply=reply, valid=branch is not None, problem=problem, branch_used=branch, **values)
+
+
+def said(number, reply):
+    return lines_changed(lambda lines: says(lines, number, reply))
+
+
 SAME = "0" * 64
 VALID = '{"branch": 11, "reason": "made up"}'  # what the retry of the second day says too, but for the reason
 # The lines of the advisor's log: 1 a call and 2 its decision. 3 a call without a valid reply, 4 a retry with one and 5
@@ -299,14 +313,13 @@ ATTEMPTS = {
     "the input hash of a retry": advisors(7, lambda r: r.update(input_sha256=SAME)),
     "the input hash of a decision": of_decision(1, input_sha256=SAME),
     "a day that is true": advisors(1, lambda r: r.update(day=True)),
-    # the replies, whatever the log says of them
-    "a reply that is not valid": advisors(1, lambda r: r.update(reply='{"branch": 4}')),
-    "no reply where one was used": advisors(4, lambda r: r.update(reply=None)),
-    "a reply that is no text": advisors(4, lambda r: r.update(reply=11)),
-    "a reply with another branch": advisors(1, lambda r: r.update(reply=VALID)),
-    "a retry after a call with a valid reply": advisors(3, lambda r: r.update(reply=VALID)),
-    "a fallback after a valid call": advisors(6, lambda r: r.update(reply=VALID)),
-    "a fallback after a valid retry": advisors(7, lambda r: r.update(reply=VALID)),
+    # the replies, with everything the log says of each in order
+    "a reply that is not valid": said(1, '{"branch": 4}'),
+    "no reply where one was used": said(4, None),
+    "a reply with another branch": said(1, VALID),
+    "a retry after a call with a valid reply": said(3, VALID),
+    "a fallback after a valid call": said(6, VALID),
+    "a fallback after a valid retry": said(7, VALID),
     "a call without a valid reply and nothing after it": several(
         lines_changed(lambda lines: lines.pop(7)), lines_changed(without_the_last_attempt, "ledger.jsonl")),
     # the reason for a fallback
@@ -414,9 +427,9 @@ LATE_FAILS = {
     "branch 1 in the last decision": lambda lines: put(lines, 8, branch_used=1),
     "the last retry is not in the log": lambda lines: lines.pop(7),
     "the last call is not in the log": lambda lines: lines.pop(6),
-    "the last retry has another reply": lambda lines: put(lines, 7, reply='{"branch": 12, "reason": "made up"}'),
-    "the last retry has no valid reply": lambda lines: put(lines, 7, reply="branch 11"),
-    "the last call has a valid reply": lambda lines: put(lines, 6, reply=VALID),
+    "the last retry has another reply": lambda lines: says(lines, 7, '{"branch": 12, "reason": "made up"}'),
+    "the last retry has no valid reply": lambda lines: says(lines, 7, "branch 11"),
+    "the last call has a valid reply": lambda lines: says(lines, 6, VALID),
     "a fallback on the last day": lambda lines: put(lines, 8, branch_used=1, fallback=adv.BOTH_FAILED),
     "the input hash of the last retry": lambda lines: put(lines, 7, input_sha256=SAME),
     "the branch that was chosen, said to be imposed": lambda lines: put(lines, 2, fallback=adv.BOTH_FAILED),
@@ -503,11 +516,186 @@ def test_the_attempts_of_an_earlier_run_with_the_same_number_are_not_this_runs(t
     assert recover(tmp_path, parameters)["passed"] is True
 
 
-def test_the_logged_flag_decides_nothing(left, gone):
-    """Every flag is turned round. The replies are looked at again, so nothing else changes."""
-    for number in (1, 3, 4, 6, 7):
-        change(left / "a.advisor.jsonl", number, lambda r: r.update(valid=not r["valid"]))
-    assert recover(left, gone[1])["passed"] is True
+# What the log says of each reply
+
+OWN_LIMIT, ITS_MESSAGE = 8.5, "no answer within 8.5 seconds"  # seconds, not 120, and long enough for a busy machine
+REPORTS = json.dumps({"reply": None, "usage": None, "stop_reason": None, "http_status": None,
+                      "failure": "no_response_timeout"})
+NOTHING = dict.fromkeys(("tokens_in", "tokens_out", "stop_reason", "http_status", "failure"))
+
+
+def copied(folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(mpc.Planner, "plan", no_plan)
+    for path in folder.iterdir():
+        shutil.copy2(path, tmp_path)
+    return tmp_path
+
+
+@pytest.fixture(scope="module")
+def timed(tmp_path_factory):
+    """A run with every kind of reply: a real timeout and its retry, an invalid one, a missing one and two valid ones.
+    Its log: 1 the timeout and 2 the retry, 4 the invalid one and 5 the missing one, and 7 a call."""
+    folder, counts = tmp_path_factory.mktemp("timed"), {}
+    return folder, run_until(folder, None, PowerLoss(), no_plan, ("slow", 4, "branch_0", "no_reply", 11),
+                             limit=OWN_LIMIT, counts=counts), counts
+
+
+@pytest.fixture(scope="module")
+def unanswered(tmp_path_factory):
+    """A run whose first caller cannot be started and whose third reports a timeout of its own. The others answer 4."""
+    def command(attempt):
+        if attempt == 1:
+            return [str(Path("no such folder") / "no such program")]
+        if attempt == 3:
+            return [sys.executable, "-I", "-S", "-B", "-c", f"import sys; sys.stdin.read(); print({REPORTS!r})"]
+        return lane4_launcher.stand_in((4,))(attempt)
+
+    folder, counts = tmp_path_factory.mktemp("unanswered"), {}
+    return folder, run_until(folder, None, PowerLoss(), no_plan, (4,), command=command, counts=counts), counts
+
+
+def counted(folder):
+    checks = json.loads((folder / "a.recovery_1.check.json").read_text())
+    return {name: checks[name] for name in ("scheduled_decisions", "calls", "retries", "valid_replies",
+                                            "invalid_replies", "missing_replies", "timeouts", "refused_attempts",
+                                            "decisions_without_a_call", "fallbacks", "attempts_charged_at_the_maximum",
+                                            "attempts_at_the_output_limit")}
+
+
+def test_a_run_with_a_real_timeout_and_a_limit_of_its_own_is_recovered_with_the_counts_it_had(
+        timed, tmp_path, monkeypatch):
+    folder, parameters, counts = timed
+    copied(folder, tmp_path, monkeypatch)
+    first, retry = records(tmp_path)[:2]
+    assert (first["problem"], first["why"], first["reply"]) == (adv.TIMED_OUT, ITS_MESSAGE, None)
+    assert {name: first[name] for name in NOTHING} == NOTHING and (retry["record"], retry["branch_used"]) == ("retry", 4)
+    assert recover(tmp_path, parameters)["passed"] is True
+    assert counted(tmp_path) == counts
+    assert {n: counts[n] for n in ("calls", "retries", "valid_replies", "invalid_replies", "missing_replies", "timeouts",
+                                   "fallbacks")} == {"calls": 3, "retries": 2, "valid_replies": 2, "invalid_replies": 1,
+                                                     "missing_replies": 1, "timeouts": 1, "fallbacks": 1}
+
+
+def test_a_caller_that_could_not_start_and_one_that_reports_a_timeout_are_no_reply_and_no_timeout(
+        unanswered, tmp_path, monkeypatch):
+    folder, parameters, counts = unanswered
+    copied(folder, tmp_path, monkeypatch)
+    found = records(tmp_path)
+    not_started, reports = found[0], found[3]
+    assert not_started["problem"] == adv.NO_REPLY and not_started["why"].startswith("the caller did not start")
+    assert {name: not_started[name] for name in NOTHING} == NOTHING  # as after a timeout, and it is none
+    assert (reports["problem"], reports["failure"]) == (adv.NO_REPLY, "no_response_timeout")
+    assert recover(tmp_path, parameters)["passed"] is True
+    assert counted(tmp_path) == counts and (counts["missing_replies"], counts["timeouts"]) == (2, 0)
+
+
+def test_the_message_of_a_timeout_is_the_one_the_run_writes_and_has_the_runs_own_limit():
+    assert adv.no_answer_within(adv.TIME_LIMIT) == "no answer within 120 seconds"
+    assert adv.no_answer_within(OWN_LIMIT) == ITS_MESSAGE and adv.no_answer_within(0.3) == "no answer within 0.3 seconds"
+
+    class NoAnswer:
+        def attempt(self, sent, limit):
+            return None
+
+    for limit, other in ((adv.TIME_LIMIT, OWN_LIMIT), (OWN_LIMIT, adv.TIME_LIMIT)):
+        answer = adv.ask(NoAnswer(), b"", limit)
+        record = {"day": 1, "record": "call", "valid": False, "branch_used": None, "reply": answer.reply,
+                  "problem": answer.problem, "why": answer.why, **NOTHING}
+        recovery.check_what_is_said_of(record, limit)
+        with pytest.raises(recovery.CheckFailed, match="a timeout and its message"):
+            recovery.check_what_is_said_of(record, other)
+
+
+# Each changes one field of one record. In the first run line 1 is a valid call for branch 4, 3 an invalid call, 4 a valid
+# retry for branch 11 and 7 a retry without a reply. In the second line 1 is a valid call for branch 1. In the third line
+# 1 is the timeout and 5 a retry without a reply.
+ONE_FIELD = {
+    "a valid reply said to be invalid": ("gone", 1, {"valid": False}),
+    "a valid retry said to be invalid": ("gone", 4, {"valid": False}),
+    "an invalid reply said to be valid": ("gone", 3, {"valid": True}),
+    "no reply said to be valid": ("gone", 7, {"valid": True}),
+    "valid is 1": ("gone", 1, {"valid": 1}),
+    "valid is 0": ("gone", 3, {"valid": 0}),
+    "valid is null": ("gone", 3, {"valid": None}),
+    "valid is a text": ("gone", 1, {"valid": "true"}),
+    "a reply that is a number": ("gone", 3, {"reply": 11}),
+    "a reply that is an object": ("gone", 3, {"reply": {"branch": 11, "reason": "made up"}}),
+    "a problem with a valid reply": ("gone", 1, {"problem": adv.INVALID}),
+    "a missing reply that is there": ("gone", 1, {"problem": adv.NO_REPLY}),
+    "no problem with an invalid text": ("gone", 3, {"problem": None}),
+    "an invalid text said to be missing": ("gone", 3, {"problem": adv.NO_REPLY}),
+    "an invalid text said to be timed out": ("gone", 3, {"problem": adv.TIMED_OUT}),
+    "no problem without a reply": ("gone", 7, {"problem": None}),
+    "no reply said to be invalid": ("gone", 7, {"problem": adv.INVALID}),
+    "no reply with another word": ("gone", 7, {"problem": "lost"}),
+    "timed out with another message": ("gone", 7, {"problem": adv.TIMED_OUT}),
+    "no reply with the message of a timeout": ("gone", 7, {"why": "no answer within 120 seconds"}),
+    "a timeout without its message": ("timed", 1, {"why": None}),
+    "a timeout with the message of another limit": ("timed", 1, {"why": "no answer within 120 seconds"}),
+    "a timeout said to be no reply": ("timed", 1, {"problem": adv.NO_REPLY}),
+    **{f"a timeout with {name}": ("timed", 1, {name: value}) for name, value in (
+        ("tokens_in", 1000), ("tokens_out", 100), ("stop_reason", "end_turn"), ("http_status", 200),
+        ("failure", "no_response_timeout"))},
+    "a timeout with no tokens counted": ("timed", 1, {"tokens_out": 0}),
+    "another branch for a call": ("gone", 1, {"branch_used": 5}),
+    "another branch for a retry": ("gone", 4, {"branch_used": 4}),
+    "no branch for a valid reply": ("gone", 1, {"branch_used": None}),
+    "a branch for an invalid reply": ("gone", 3, {"branch_used": 1}),
+    "a branch for no reply": ("gone", 7, {"branch_used": 1}),
+    "a branch for a timeout": ("timed", 1, {"branch_used": 1}),
+    "a branch that is false": ("gone", 3, {"branch_used": False}),
+    "a branch that is true": ("at_once", 1, {"branch_used": True}),
+    "a branch with a point": ("gone", 1, {"branch_used": 4.0}),
+}
+
+
+def events(ledger_bytes):
+    return [json.loads(line)["event"] for line in ledger_bytes.splitlines()]
+
+
+def charges(folder):
+    own = purse(folder)
+    try:
+        return dict(own.costs), own.states["a"]
+    finally:
+        own.close()
+
+
+@pytest.mark.parametrize("name", ONE_FIELD)
+def test_one_wrong_field_about_a_reply_loses_the_run(request, tmp_path, monkeypatch, name):
+    fixture, number, values = ONE_FIELD[name]
+    folder, parameters, *_ = request.getfixturevalue(fixture)
+    copied(folder, tmp_path, monkeypatch)
+    lines_changed(lambda lines: put(lines, number, **values))(tmp_path, None)
+    before, kept, (costs, _) = (tmp_path / "ledger.jsonl").read_bytes(), hashes(tmp_path), charges(tmp_path)
+    monkeypatch.setattr(harness, "run", lambda *a, **k: pytest.fail("something was simulated again"))
+    found = recover(tmp_path, parameters)
+    assert found["passed"] is False and found["failed"].startswith(recovery.ONE_RECORD)
+    assert [c for c, passed in found["checks"].items() if passed is False] == [recovery.ONE_RECORD]
+    assert found["checks"][recovery.INPUTS] is found["checks"][recovery.ROWS] is None
+    after = (tmp_path / "ledger.jsonl").read_bytes()
+    assert after.startswith(before) and hashes(tmp_path) == kept
+    assert events(after[len(before):]) == ["run_interrupted", "recovery_started", "recovery_failed"]
+    assert charges(tmp_path) == (costs, sp.LOST)
+
+
+def test_an_interruption_that_was_written_down_already_is_not_written_again(left, gone):
+    """The log was wrong before the interruption was written down, so its hash does not give it away."""
+    lines_changed(lambda lines: put(lines, 1, valid=False))(left, None)
+    own = purse(left)
+    own.not_recorded("a", adv.evidence(left / "a.jsonl"))
+    own.close()
+    before = (left / "ledger.jsonl").read_bytes()
+    assert recover(left, gone[1])["failed"].startswith(recovery.ONE_RECORD)
+    assert events((left / "ledger.jsonl").read_bytes()[len(before):]) == ["recovery_started", "recovery_failed"]
+
+
+def test_the_replies_are_counted_from_the_texts_and_not_from_the_flags(timed):
+    """What a recovery reports is counted after the checks. Here the flags are wrong and there is no check."""
+    folder, _, counts = timed
+    turned = [{**r, "valid": not r["valid"], "problem": r["problem"] if r["reply"] is None else adv.TIMED_OUT}
+              if r["record"] in ("call", "retry") else r for r in records(folder)]
+    assert recovery.counts_of(turned) == counts
 
 
 # One that is refused, and says nothing about the run

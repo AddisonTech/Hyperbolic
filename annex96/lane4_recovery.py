@@ -17,7 +17,15 @@ included. It starts no caller, has no launcher and asks nobody.
     input blocks    every input block built again has the logged hash
     surviving rows  every whole row that is left of the original hourly log is the recovered row, byte for byte
 
-**What accounts for a decision**, with every recorded reply checked again by check_reply(), whatever the log says of it:
+**What the log says of each reply** is compared with the reply itself, checked again by check_reply():
+
+  - the reply is text or null. `valid` is true exactly when it is a valid text, and `branch_used` is then its branch and
+    null otherwise
+  - `problem` is null for a valid text and "invalid" for any other. Without a reply it is "no reply" or "timed out"
+  - "timed out" and the message of the run's own time limit in `why` go together, and then there is no token count and
+    none of the three observations. The time itself cannot be measured again
+
+**What accounts for a decision**, with the replies checked in the same way:
 
   - the calls and retries in the advisor's log are the run's attempts in the ledger, one for one and in order, by day
     and by whether each was a call or a retry. A refusal is in the log only
@@ -51,8 +59,9 @@ import harness
 import lane4_prompts
 from lane4 import Lane4, code_sha256, decision_days, refuse_the_key
 from lane4_advisor import (BOTH_FAILED, CALL, DECISION, FALLBACK, FIELDS, INVALID, LANE, NO_CALL, NO_REPLY, NOT_MADE,
-                           PLACEHOLDER, RETRY, STAND_IN_RUN, TIME_LIMIT, TIMED_OUT, InvalidReply, Model, Prompt,
-                           StandIn, advisor_log, check_reply, described, evidence, file_sha256, refused_because)
+                           OBSERVED, PLACEHOLDER, RETRY, STAND_IN_RUN, TIME_LIMIT, TIMED_OUT, InvalidReply, Model,
+                           Prompt, StandIn, advisor_log, check_reply, described, evidence, file_sha256,
+                           no_answer_within, refused_because)
 from lane4_input import BRANCHES, digest
 from lane4_settings import OUTPUT_LIMIT_REACHED
 from lane4_spending import BETWEEN, Purse
@@ -100,6 +109,24 @@ def branch_of(record: Mapping) -> int | None:
         return None
 
 
+def check_what_is_said_of(record: Mapping, limit: float) -> None:
+    """Whether what the log says of an attempt fits its recorded reply. `limit` is the run's own. See the top."""
+    reply, problem, used, branch = record["reply"], record["problem"], record["branch_used"], branch_of(record)
+    about = f"day {record['day']}, {record['record']}: "
+    need(reply is None or isinstance(reply, str), ONE_RECORD, about + "the reply is neither text nor null")
+    need(record["valid"] is (branch is not None), ONE_RECORD, about + "the log says otherwise whether the reply is valid")
+    need(used is None if branch is None else type(used) is int and used == branch, ONE_RECORD,
+         about + "the branch used is not the reply's")
+    if reply is not None:
+        need(problem == (None if branch is not None else INVALID), ONE_RECORD, about + "the problem is not the reply's")
+        return
+    need(problem in (NO_REPLY, TIMED_OUT), ONE_RECORD, about + "there is no reply, and the problem is another")
+    need((problem == TIMED_OUT) == (record["why"] == no_answer_within(limit)), ONE_RECORD,
+         about + "a timeout and its message are not there together")
+    need(problem != TIMED_OUT or all(record[name] is None for name in ("tokens_in", "tokens_out", *OBSERVED)),
+         ONE_RECORD, about + "something came back from an attempt that timed out")
+
+
 def what_a_day_shows(before: Sequence[Mapping], refused: bool) -> tuple[int, str | None]:
     """The branch and the reason for a fallback that a day's decision has to have, from the records before it.
     `refused`: an attempt was refused on an earlier day."""
@@ -143,15 +170,17 @@ def check_the_attempts(records: Sequence[Mapping], in_the_ledger: Sequence[tuple
 
 
 def counts_of(records: Sequence[Mapping]) -> dict:
-    """What the run would have reported about its attempts, from the original advisor's log."""
+    """What the run would have reported about its attempts, from the original advisor's log once it is checked. Valid
+    and invalid replies are counted from the texts, and the others from what is said where there is none."""
     made = [r for r in records if r["record"] in (CALL, RETRY)]
     decisions = [r for r in records if r["record"] == DECISION]
     called = {r["day"] for r in made}
     return {
         "scheduled_decisions": len(decisions), "calls": sum(r["record"] == CALL for r in made),
-        "retries": sum(r["record"] == RETRY for r in made), "valid_replies": sum(r["valid"] for r in made),
-        **{name: sum(r["problem"] == problem for r in made) for name, problem in (
-            ("invalid_replies", INVALID), ("missing_replies", NO_REPLY), ("timeouts", TIMED_OUT))},
+        "retries": sum(r["record"] == RETRY for r in made), "valid_replies": sum(branch_of(r) is not None for r in made),
+        "invalid_replies": sum(r["reply"] is not None and branch_of(r) is None for r in made),
+        **{name: sum(r["reply"] is None and r["problem"] == problem for r in made) for name, problem in (
+            ("missing_replies", NO_REPLY), ("timeouts", TIMED_OUT))},
         "refused_attempts": sum(r["record"] == NOT_MADE for r in records),
         "decisions_without_a_call": sum(r["day"] not in called for r in decisions),
         "fallbacks": sum(r["fallback"] is not None for r in decisions),
@@ -238,6 +267,9 @@ class Original:
         need(all(type(r["branch_used"]) is int and 1 <= r["branch_used"] <= len(BRANCHES)
                  and (r["fallback"] is None or r["branch_used"] == FALLBACK) for r in advisor.decisions), ONE_RECORD,
              "a decision has no branch that can be used")
+        for record in self.records:
+            if record["record"] in (CALL, RETRY):
+                check_what_is_said_of(record, limit)
         check_the_attempts(self.records, self.known["made"])
         advisor.reported = {
             "recovered_from": self.name, "advisor_log": advisor_log(self.path).name,

@@ -1,13 +1,15 @@
-"""The texts of lane 4's five prompts (PREREG.md, "Lane 4, design", The five prompts). NONE OF THEM IS WRITTEN YET.
+"""The texts of lane 4's five prompts, as PREREG.md registers them in "Lane 4, the five prompt texts, the input size and
+what was built", with the bytes and the hash of each. No character of them is changed here, and none is edited after its
+first run.
 
 A full text is SHARED followed by one prompt's guidance, with nothing in between and nothing after. So the shared part
-is the same bytes in all five by the way they are put together. If a line break belongs between the two, SHARED ends in
-it. A hash is the SHA-256 of a text in UTF-8.
+is the same bytes in all five by the way they are put together. SHARED ends with an empty line, and each guidance with
+one line end. A hash is the SHA-256 of a text in UTF-8.
 
     python annex96/tools/run_lane4.py prompts        prints the hashes, or what is missing
 
 The texts are kept in a Python file because Python reads a line break in one as LF whatever the checkout did to the
-file, so a text has the same hash on every machine.
+file, so a text has the same hash on every machine. A line in them is as long as it is registered.
 
 While any of the six texts is missing there is no full text at all, not even of the prompts that are written, and a
 paid run does not start. A full text of more than 2,500 bytes in UTF-8 is refused as well.
@@ -24,8 +26,27 @@ from lane4_settings import PROMPT_LIMIT
 from runner import Refused
 
 NAMES = {1: "Plain", 2: "Anchored", 3: "Look ahead", 4: "Comfort first", 5: "Adaptive"}
-SHARED = None
-GUIDANCE = {1: None, 2: None, 3: None, 4: None, 5: None}
+SHARED = """You advise the controller of 25 homes with heat pumps, batteries and solar. The daily target is flat, in kWh per hour for all homes combined. When the target is released, choose one branch for that day. A branch sets three parameters. The controller replans hourly up to 24 hours ahead. No later target is known.
+
+Hourly load is the sum of max(0, net load) across homes. A gap is (load - target) / target. Score is the monthly mean of daily CV-RMSE against the target. Lower is better. For each home, total hours below 20 C or above 24 C for the month must be at most 7 more than for that home in lane 1, an unseen thermostat baseline with idle batteries.
+
+The user message is JSON with data for this choice and this run's completed days. A held home uses thermostat heating for the rest of the run. Its battery is still planned. A surprise hold starts if the home is more than 5 C warmer than predicted an hour earlier.
+
+Return only one JSON object with exactly two fields, each once. "branch" must be an integer from 1 to 27. "reason" must be a nonblank single-line string of at most 200 characters. No code fence. Thinking and reply share 2,800 output tokens, so be brief.
+
+"""
+GUIDANCE = {
+    1: """Guidance: No strategy is given. Pick the branch expected to track the coming day best while keeping comfort.
+""",
+    2: """Guidance: Stay on branch 1 unless the data gives a specific reason to move, and name that reason.
+""",
+    3: """Guidance: Weigh what the pick leaves for later: stored energy, homes still free, holds that cannot be undone, the forecasts, and whether a gain today costs flexibility. Stay inside the registered horizon and assume no target that has not been released.
+""",
+    4: """Guidance: Check each home's hours above 24 C and below 20 C separately. Give particular attention to recent increases in overheating and repeated increases in the same homes. Favor settings expected to limit further comfort deterioration, then favor tracking. The advisor cannot see lane 1's results. Observed discomfort is an indicator of risk and does not establish the registered relative comfort condition.
+""",
+    5: """Guidance: Compare earlier picks and their outcomes on days with similar weather, target and held homes. Favor branches that tracked better with acceptable comfort on comparable days. When evidence is thin, favor branch 1.
+""",
+}
 SELECTED = None  # (number, SHA-256 of the full text), once PREREG.md has it
 
 
