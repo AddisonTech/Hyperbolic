@@ -1249,3 +1249,228 @@ If the caller is confirmed gone in time and there was no timely reply, the ordin
 #### What this entry does not change
 
 The rules for selecting a prompt, the limits on time and spending, the validity of a reply, the rules for retries, fallbacks and restarts, the scoring and the protections for February.
+
+### 2026-12-30: Lane 4, the five prompt texts, the input size and what was built
+
+Written before the first paid attempt in lane 4. No prompt is selected and no model has been called. This entry holds the five complete prompt texts with their hashes, the analysis of the input block's size with the risk that stays open, two clarifications, and what Amendment 2 listed as due about the launcher and the caller. The final implementation commit, its test results, its proof and the confirmed model settings and prices are recorded in a later entry, before the first paid development run.
+
+#### The five prompts
+
+- A full prompt is the shared part followed by one guidance, with nothing between them and nothing after. Only the guidance differs.
+- Each guidance is the label `Guidance: `, then that prompt's registered guidance word for word from the table under "The five prompts" in the design entry, then one line end.
+- All six texts are ASCII with LF line ends. The shared part ends with an empty line. In the blocks below a text is everything between the two fence lines, the line end before the closing fence included. The shared part is each full prompt up to and including its last empty line.
+- A hash is the SHA-256 of a text's bytes in UTF-8. The combined hash is the SHA-256 of the five full prompt hashes, in lowercase hexadecimal, joined in order with nothing between them. It is the value the ledger fixes at the first development attempt.
+- The texts go into `lane4_prompts.py` exactly as they are here. None is edited after its first run. No prompt is selected, and `SELECTED` stays empty until the selection is recorded here.
+- The shared part states the task, the scoring, the comfort rule, what a gap and a hold are, and the form of the reply. It holds no result of any run and names no home.
+- The shared part does not say that a day without a valid reply runs on branch 1. That would mark branch 1 in prompts 1, 3 and 4, whose registered guidance does not name it.
+
+| Text | Bytes | SHA-256 |
+|---|---|---|
+| Shared part | 1,177 | `519a73426e91ad99773fefd5c2fbaf91297838373e015ebad664a650e9544593` |
+| Guidance 1, Plain | 109 | `898101425dab4ab5c77c7ed4791189c1cf787a668d411811c3bb5c56a34f331f` |
+| Guidance 2, Anchored | 98 | `aa1138afda92ba6db8124a3bdef6501fc9f6b0283bf927c1ce906c23382b0126` |
+| Guidance 3, Look ahead | 253 | `70e6522c37cfe2811fc8d0e84fc0f2c83c7129f1aca4dd833585b882b418741b` |
+| Guidance 4, Comfort first | 411 | `82c626f224f253e87dd82d811f5dbd3e58bb9a3bfc906413bfe8982549e6e18d` |
+| Guidance 5, Adaptive | 222 | `4c217e1355872cb6d087392ed08864adba70fbfcf78fc020c7d645ced6be1543` |
+| Full prompt 1, Plain | 1,286 | `78ca7a6d6db120e1bc35cec7f5b69557cc12d528d45f7caef2285e1e6017b045` |
+| Full prompt 2, Anchored | 1,275 | `77d960bf8df0dfa74dfce7c608f05078e05fdf2a120479a665f93ec9654ad7ba` |
+| Full prompt 3, Look ahead | 1,430 | `fb8c892c811a65d4fba91fe71cd481a7abbb25dde2c2d8d2781650e422c37b05` |
+| Full prompt 4, Comfort first | 1,588 | `13a7e4401a4c76ff7b0ce8cc90696e21e31052b4dbb64a9071555826032e7006` |
+| Full prompt 5, Adaptive | 1,399 | `2c6481065106c1f0413cdaf7b53ed00ad514865f8fa276cb4f4a649a93b1d4ec` |
+| Combined | | `7663b7d6b6a8efc4182b955aa0b95403670e91ea81889a9f2fd453ab64b49e4f` |
+
+**Prompt 1, Plain**
+
+```text
+You advise the controller of 25 homes with heat pumps, batteries and solar. The daily target is flat, in kWh per hour for all homes combined. When the target is released, choose one branch for that day. A branch sets three parameters. The controller replans hourly up to 24 hours ahead. No later target is known.
+
+Hourly load is the sum of max(0, net load) across homes. A gap is (load - target) / target. Score is the monthly mean of daily CV-RMSE against the target. Lower is better. For each home, total hours below 20 C or above 24 C for the month must be at most 7 more than for that home in lane 1, an unseen thermostat baseline with idle batteries.
+
+The user message is JSON with data for this choice and this run's completed days. A held home uses thermostat heating for the rest of the run. Its battery is still planned. A surprise hold starts if the home is more than 5 C warmer than predicted an hour earlier.
+
+Return only one JSON object with exactly two fields, each once. "branch" must be an integer from 1 to 27. "reason" must be a nonblank single-line string of at most 200 characters. No code fence. Thinking and reply share 2,800 output tokens, so be brief.
+
+Guidance: No strategy is given. Pick the branch expected to track the coming day best while keeping comfort.
+```
+
+**Prompt 2, Anchored**
+
+```text
+You advise the controller of 25 homes with heat pumps, batteries and solar. The daily target is flat, in kWh per hour for all homes combined. When the target is released, choose one branch for that day. A branch sets three parameters. The controller replans hourly up to 24 hours ahead. No later target is known.
+
+Hourly load is the sum of max(0, net load) across homes. A gap is (load - target) / target. Score is the monthly mean of daily CV-RMSE against the target. Lower is better. For each home, total hours below 20 C or above 24 C for the month must be at most 7 more than for that home in lane 1, an unseen thermostat baseline with idle batteries.
+
+The user message is JSON with data for this choice and this run's completed days. A held home uses thermostat heating for the rest of the run. Its battery is still planned. A surprise hold starts if the home is more than 5 C warmer than predicted an hour earlier.
+
+Return only one JSON object with exactly two fields, each once. "branch" must be an integer from 1 to 27. "reason" must be a nonblank single-line string of at most 200 characters. No code fence. Thinking and reply share 2,800 output tokens, so be brief.
+
+Guidance: Stay on branch 1 unless the data gives a specific reason to move, and name that reason.
+```
+
+**Prompt 3, Look ahead**
+
+```text
+You advise the controller of 25 homes with heat pumps, batteries and solar. The daily target is flat, in kWh per hour for all homes combined. When the target is released, choose one branch for that day. A branch sets three parameters. The controller replans hourly up to 24 hours ahead. No later target is known.
+
+Hourly load is the sum of max(0, net load) across homes. A gap is (load - target) / target. Score is the monthly mean of daily CV-RMSE against the target. Lower is better. For each home, total hours below 20 C or above 24 C for the month must be at most 7 more than for that home in lane 1, an unseen thermostat baseline with idle batteries.
+
+The user message is JSON with data for this choice and this run's completed days. A held home uses thermostat heating for the rest of the run. Its battery is still planned. A surprise hold starts if the home is more than 5 C warmer than predicted an hour earlier.
+
+Return only one JSON object with exactly two fields, each once. "branch" must be an integer from 1 to 27. "reason" must be a nonblank single-line string of at most 200 characters. No code fence. Thinking and reply share 2,800 output tokens, so be brief.
+
+Guidance: Weigh what the pick leaves for later: stored energy, homes still free, holds that cannot be undone, the forecasts, and whether a gain today costs flexibility. Stay inside the registered horizon and assume no target that has not been released.
+```
+
+**Prompt 4, Comfort first**
+
+```text
+You advise the controller of 25 homes with heat pumps, batteries and solar. The daily target is flat, in kWh per hour for all homes combined. When the target is released, choose one branch for that day. A branch sets three parameters. The controller replans hourly up to 24 hours ahead. No later target is known.
+
+Hourly load is the sum of max(0, net load) across homes. A gap is (load - target) / target. Score is the monthly mean of daily CV-RMSE against the target. Lower is better. For each home, total hours below 20 C or above 24 C for the month must be at most 7 more than for that home in lane 1, an unseen thermostat baseline with idle batteries.
+
+The user message is JSON with data for this choice and this run's completed days. A held home uses thermostat heating for the rest of the run. Its battery is still planned. A surprise hold starts if the home is more than 5 C warmer than predicted an hour earlier.
+
+Return only one JSON object with exactly two fields, each once. "branch" must be an integer from 1 to 27. "reason" must be a nonblank single-line string of at most 200 characters. No code fence. Thinking and reply share 2,800 output tokens, so be brief.
+
+Guidance: Check each home's hours above 24 C and below 20 C separately. Give particular attention to recent increases in overheating and repeated increases in the same homes. Favor settings expected to limit further comfort deterioration, then favor tracking. The advisor cannot see lane 1's results. Observed discomfort is an indicator of risk and does not establish the registered relative comfort condition.
+```
+
+**Prompt 5, Adaptive**
+
+```text
+You advise the controller of 25 homes with heat pumps, batteries and solar. The daily target is flat, in kWh per hour for all homes combined. When the target is released, choose one branch for that day. A branch sets three parameters. The controller replans hourly up to 24 hours ahead. No later target is known.
+
+Hourly load is the sum of max(0, net load) across homes. A gap is (load - target) / target. Score is the monthly mean of daily CV-RMSE against the target. Lower is better. For each home, total hours below 20 C or above 24 C for the month must be at most 7 more than for that home in lane 1, an unseen thermostat baseline with idle batteries.
+
+The user message is JSON with data for this choice and this run's completed days. A held home uses thermostat heating for the rest of the run. Its battery is still planned. A surprise hold starts if the home is more than 5 C warmer than predicted an hour earlier.
+
+Return only one JSON object with exactly two fields, each once. "branch" must be an integer from 1 to 27. "reason" must be a nonblank single-line string of at most 200 characters. No code fence. Thinking and reply share 2,800 output tokens, so be brief.
+
+Guidance: Compare earlier picks and their outcomes on days with similar weather, target and held homes. Favor branches that tracked better with acceptable comfort on comparable days. When evidence is thin, favor branch 1.
+```
+
+#### The size of the input block
+
+The figures come from `run_lane4.py input_size`, which uses made up numbers only, with 25 homes and 31 days.
+
+- **Shown upper bound: 12,997 bytes.** It is reached by a case in which every number is as long as a float can be written.
+- **Largest case tried with digits like measured ones: 11,162 bytes.** This is the largest case tried and not a bound.
+- **Observed in the January stand in proofs: 3,166 bytes on day 1, rising to 8,378 on day 31.** The stand in used branch 1 every day. Other choices give other blocks, so this bounds nothing.
+- The longest full prompt has 1,588 bytes. That leaves 11,412 bytes for the input block.
+
+| Input block | Block bytes | With the longest prompt | Against 13,000 |
+|---|---|---|---|
+| Largest observed in the stand in proofs | 8,378 | 9,966 | 3,034 under |
+| Largest case tried with digits like measured ones | 11,162 | 12,750 | 250 under |
+| Shown upper bound | 12,997 | 14,585 | 1,585 over |
+
+**The risk that stays open.** The shown upper bound with the longest prompt is over the limit, so it is not shown that every attempt fits. The bound leaves 3 bytes for a prompt, so shorter prompts cannot remove this. The prompts are not shortened further, and the work goes on with the risk written here, as Amendment 2 allows.
+
+- An attempt whose prompt and input block together are above 13,000 bytes is refused before a charge is written down or a caller is started. The refusal is logged and branch 1 holds for the rest of that run. Nothing in this entry changes that.
+- The history adds a line for each completed day. This leaves less room for the other fields late in a month.
+- The number of refused attempts is reported for every run.
+- The limit of 2,500 bytes for a full prompt in Amendment 2 is unchanged.
+
+#### Recovery: what the log says of each reply
+
+This adds to "Recovery between the two marks" in the clarification of the checks under Amendment 2. For every call and retry in the original run's advisor log the recovery also checks these fields against the recorded reply.
+
+- The recorded reply is text or null. `valid` is a boolean. It is true exactly when the recorded text, checked again under "Output", is valid.
+- `problem` is null for a valid reply and `invalid` for text that fails the check. Where the reply is null, `problem` is `no reply` or `timed out`, as logged.
+- For a null reply, `timed out` and the run's timeout message in `why` must go together. The message is `no answer within 120 seconds` for a paid run. For any other time limit the number is the run's limit in seconds, written as in `ask()` with Python's `g` format. For `timed out`, `tokens_in`, `tokens_out`, `stop_reason`, `http_status` and `failure` must all be null. Those five nulls alone also occur when the caller could not start. A caller that reports `no_response_timeout` without a reply gives `no reply` in the run.
+- These checks compare the records with one another. Recovery cannot measure the elapsed time again.
+- `branch_used` on the record of a call or a retry is the integer branch of its reply where that is valid, and null otherwise.
+
+A disagreement fails the recovery. This is stricter than the earlier wording alone requires. A wrong field can now lose a run whose branches and fallbacks are otherwise in order. Recovery counts valid and invalid replies from the rechecked texts. It counts missing replies and timeouts from the checked records with no reply.
+
+This is not built yet. It is built and tested in the final implementation commit, before the first paid development run.
+
+#### The history does not say how a branch came to be used
+
+- The design entry lists "the branch chosen" in each line of the history. The input block gives the branch the day was run with.
+- On a day with a fallback that is branch 1, and the line does not say that the advisor did not choose it. A fallback follows two attempts without a valid reply, a refused attempt, or a day without a call after a refusal.
+- This is the same in all five prompts. It matters most for prompt 5, which compares earlier picks and their outcomes and can take such a day for a pick of branch 1.
+- The input is not changed. The advisor's log tells the two apart, and fallbacks are reported for every run. Results of prompt 5 are read with the run's fallback days in view.
+
+#### What Amendment 2 listed as due
+
+**The commits.** All are on `origin/main`, which is at `df7fde4f679b090de5c2d6b5420cb4a9afeb4364`.
+
+| Commit | What it holds |
+|---|---|
+| `01b333346e4cef6e12ab047cca7209bd834aa0e2` | the launcher and the real caller, with offline tests |
+| `4dff6debc3bbc098114bdd3e0345a480255c3c4e` | Amendment 2 and the clarification of what the caller returns |
+| `062442ac1370ee09c96927b8ddb7387e8c0d8831` | what Amendment 2 adds to lane 4 |
+| `e3dae991ce2c02b63e55d1991797ff8c5c3d2cba` | the clarification of the checks under Amendment 2 |
+| `df7fde4f679b090de5c2d6b5420cb4a9afeb4364` | the clarified checks |
+
+**The launcher, `lane4_launcher.py`.**
+
+- A lane 4 run is started only through it. It is the only process that takes the key from the environment it was started in, and it takes the key out of its own environment before it starts anything.
+- The run is started with that environment, which no longer has the key.
+- It starts one caller for each attempt and never two at a time. A real caller gets an environment of its own with the key and `SYSTEMROOT`, and nothing else.
+- A caller is ended when its attempt is given up, when the run ends and when the launcher ends. On Windows the launcher puts itself and everything it starts into a job that the system ends with it. A paid run is refused on any other system.
+
+**The caller, `lane4_caller.py`.**
+
+- It is started as `python -I -B lane4_caller.py` and reads its request from its standard input. If anything in it is wrong it ends with exit code 2 and sends nothing.
+- It makes one HTTPS POST to `https://api.anthropic.com/v1/messages` with the `requests` package pinned in `environment.txt`, version 2.32.5 with `urllib3` 2.6.3. It makes no second request, follows no redirect and takes no proxy, user authentication file or certificate setting from the environment.
+- It sets three headers of its own: `x-api-key`, `anthropic-version` with `2023-06-01`, and `content-type` with `application/json`. The package's default headers are removed.
+- The package is asked to hand over the status before it reads the body. That changes nothing in the request, and the provider is not asked to stream.
+- It returns the five fields registered in the clarification of what the caller returns, and no other text of the provider's.
+
+**The headers the HTTP package adds,** as found: `Host: api.anthropic.com`, `Content-Length` with the length of the body, `Accept-Encoding: identity` and `User-Agent: python-urllib3/2.6.3`.
+
+**The certificates** come from `certifi` 2026.11.20, as pinned in `environment.txt`: the file `Lib\site-packages\certifi\cacert.pem`, with 113 certificates and SHA-256 `bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1`. Certificate verification stays on.
+
+**The two startup files** of the environment, as found on the machine of the paid runs. `-I` does not stop either from running. Neither holds network code.
+
+| File | Bytes | SHA-256 | What it does |
+|---|---|---|---|
+| `distutils-precedence.pth` | 152 | `7ea7ffef3fe2a117ee12c68ed6553617f0d7fd2f0590257c25c484959a3b7373` | Reads the environment variable `SETUPTOOLS_USE_DISTUTILS` and does nothing unless it is `local`. The caller's environment does not have it. |
+| `pywin32.pth` | 185 | `e7cd73df98b91c407dfd96d1f4dd18b7f9a60f29902b92cf5ece79b6eb637b81` | Adds the folders `win32`, `win32\lib` and `pythonwin` to the import path and imports `pywin32_bootstrap`, which registers a folder of DLLs. |
+
+**The offline start of the real caller.** It was made once, in the session that built `062442a`.
+
+- The command was the launcher's own: the environment's `python.exe` with `-I -B` and `lane4_caller.py`.
+- Its environment held `SYSTEMROOT` and nothing else, so no key. Its standard input was the null device.
+- It ended with exit code 2 after 0.25 seconds, with nothing on its standard output and nothing on its error output.
+- This checks the start and the imports only. The connection to the provider stays unchecked.
+- Since then only the description at the top of `lane4_caller.py` has changed, in `df7fde4`. The start is made once more at the final implementation commit and recorded with it.
+
+**The made up caller of the tests** takes no key or the made up one only. It refuses any other value without printing it, and a fixed marker shows that its error output is thrown away. Built in `062442a`.
+
+#### The caller's word for a timeout of the system
+
+- The caller reports one word for the kind of a failure. It is an observation and changes no rule.
+- In the test where the system gives up the connection, the error is `TimeoutError`. From Python 3.10 on, `socket.timeout` is the same exception and the caller reports `no_response_timeout` in this case. Before 3.10 the two are distinct and the caller reports `connection_failed` for the system's error.
+- The paid runs are made with Python 3.9.13, so there such a timeout is reported as `connection_failed`. The tests on GitHub run on Python 3.10 and 3.12, and the test for this case expects the word of the Python it runs on.
+- No rule depends on which word it is. Either way the attempt has no reply, and the registered retry and fallback follow.
+
+#### Where the tests and the proof stand
+
+These are not the final results. Those are recorded with the final implementation commit.
+
+- At `df7fde4` all 1,049 tests of the exercise pass in one invocation on the machine of the paid runs. On GitHub, run 52807196515, 1,521 tests pass and 15 are skipped on Python 3.10 and the same on 3.12.
+- The registered stand in proof passed from `062442a` on a clean tree: all 19,344 rows are the same as in lane 3's official January log, with 31 calls, no retry and no fallback.
+- It was run once more from `df7fde4` on a clean tree and passed: the hourly log equals the official one under the official first line, and no field differs.
+
+| Proof from | Hourly log | Advisor's log | Stand in ledger after it |
+|---|---|---|---|
+| `062442a` | `c9f62557c5b650749b71342185a63b809e357a31f190b5b627af67e2782d2425` | `b3e4f07922b50a61036298c8b4cf857a42f88a9c7af037846e009030fe38fb6d` | 23,146 bytes, `dcbb11c9f171d61ad322c2ebb095abe9afbeb7739fb5e648461954ed74e75850` |
+| `df7fde4` | `84ea235306ed1e4f5be7ab7128adf1e8427fb6f2128b07c9e906a805cc3efb56` | `d5c069407817120f35f8bead755f36c3734ba14d716214b1c7eaa845a4d5c693` | 31,865 bytes, `11c41a0b0aab42d97d14113535acd95f986959e032d5e50d83224e39f0e1d7f8` |
+
+Each time the ledger's earlier bytes were an exact prefix of the later ones.
+
+#### Still due before the first paid development run
+
+- The six texts are put into `lane4_prompts.py`. The eleven hashes printed by `run_lane4.py prompts` and the combined hash returned by `lane4_prompts.all_sha256()` are checked against the table above.
+- The recovery checks of this entry are built and tested.
+- The registered stand in proof is run again from the final implementation commit, and the real caller is started offline once more.
+- The model identifier, the inference settings and the prices are confirmed again from the provider's pages.
+- A dated entry here records the final implementation commit, its `code_sha256`, the test results, the proof, the start and the confirmation. A change to this record alone changes the Git commit and leaves `code_sha256` unchanged.
+- The first round of development is planned with that one code hash. Each run records its actual commit and code hash. The registered restart rules still apply. Before selection the hashes of all first round runs are compared and any difference is explained here.
+
+#### What this entry does not change
+
+The registered guidance, the permitted branches, the output, the inputs, the limits on time and spending, the rules for retries, fallbacks, restarts and selection, the date of the first paid call, the scoring, lanes 1, 2, 3 and 5, and the protections for February.
