@@ -18,10 +18,11 @@ neither, starts nothing twice and opens no network connection.
 
 **Who ends with whom.** A caller has ended before its answer is handed on. It is ended when the run gives its attempt
 up, when the run ends and when the launcher ends. When an attempt is given up the run is told that its caller is gone,
-once the system says that the process has ended, or that this cannot be shown. Then no other caller is started. On
-Windows the launcher puts itself, and with that everything it starts, into a job that the system ends with it. So
-nothing it started outlives it, even if it is killed. Other systems have no such job here, so a paid run is refused on
-them. The run also stops by itself once its pipe is closed.
+once the system says that the process has ended, or that this cannot be shown. Then no other caller is started. One
+thread at a time ends a caller, from start to finish, and any other that comes to end one waits for it, so the launcher
+does not return while a caller is still being ended. On Windows the launcher puts itself, and with that everything it
+starts, into a job that the system ends with it. So nothing it started outlives it, even if it is killed. Other systems
+have no such job here, so a paid run is refused on them. The run also stops by itself once its pipe is closed.
 
 This file imports nothing of the simulator or the harness.
 """
@@ -104,11 +105,12 @@ def stand_in(answers: Sequence = (1,), usage: tuple[int, int] | None = (1000, 10
 # The callers
 
 class Callers:
-    """One caller for each attempt, and never two at a time."""
+    """One caller for each attempt, and never two at a time. A thread that ends one holds `ending` from start to finish
+    and takes `lock` inside it, never the other way round."""
 
     def __init__(self, command: Callable[[int], Sequence[str]], environment: Mapping[str, str], replies):
         self.command, self.environment, self.replies = command, dict(environment), replies
-        self.lock = threading.Lock()
+        self.lock, self.ending = threading.Lock(), threading.Lock()
         self.attempt, self.process, self.closed = 0, None, False
 
     def start(self, attempt: int, sent: bytes) -> None:
@@ -141,19 +143,21 @@ class Callers:
 
     def end(self) -> bool:
         """End the caller at work, if there is one. True once the system says that it has ended. One that cannot be
-        shown to have ended keeps its place, so that no other is started."""
-        with self.lock:
-            process, self.process = self.process, None
-        if process is None:
-            return True
-        try:
-            process.kill()
-            process.wait(pipes.CONFIRMATION)
-            return True
-        except (OSError, subprocess.TimeoutExpired):
+        shown to have ended keeps its place, so that no other is started. If another thread is ending one, this waits
+        until it has finished, and then goes by what is true by then."""
+        with self.ending:
             with self.lock:
-                self.process = process
-            return False
+                process, self.process = self.process, None
+            if process is None:
+                return True
+            try:
+                process.kill()
+                process.wait(pipes.CONFIRMATION)
+                return True
+            except (OSError, subprocess.TimeoutExpired):
+                with self.lock:
+                    self.process = process
+                return False
 
     def give_up(self, attempt: int) -> None:
         """End the caller of the attempt at hand, and tell the run whether it is gone. If it has ended by itself in

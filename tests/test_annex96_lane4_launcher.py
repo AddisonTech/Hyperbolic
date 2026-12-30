@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -356,3 +357,166 @@ def test_without_the_job_a_run_still_stops_when_its_pipe_is_closed():
 def test_the_time_limit_is_the_runs_and_the_launcher_has_none():
     text = (ROOT / "annex96" / "lane4_launcher.py").read_text(encoding="utf-8")
     assert "120" not in text and "communicate(sent)" in text and adv.TIME_LIMIT == 120
+
+
+# One end at a time. The callers here are no processes, so nothing below depends on the system, and no test goes by how
+# long something takes: a thread is known to wait because the lock it asked for was taken
+
+class MadeUpProcess:
+    """A caller that is no process. The first call of `held` stays in there until it is let go. The first `failures`
+    attempts to end it fail in `fails`."""
+
+    def __init__(self, held=None, failures=0, fails="wait"):
+        self.held, self.failures, self.fails, self.calls = held, failures, fails, []
+        self.reached, self.let_go, self.ended = (threading.Event() for _ in range(3))
+
+    def called(self, name, error):
+        self.calls.append(name)
+        if name == self.held and not self.reached.is_set():
+            self.reached.set()
+            assert self.let_go.wait(ENOUGH)
+        if name == self.fails and self.failures:
+            self.failures -= 1
+            raise error
+
+    def kill(self):
+        self.called("kill", PermissionError("made up"))
+
+    def wait(self, timeout=None):
+        self.called("wait", subprocess.TimeoutExpired("made up", timeout))
+        self.ended.set()
+
+    def communicate(self, sent):
+        return b"what a caller that was ended wrote", None
+
+
+class Watched:
+    """A lock that says so when a thread has to wait for it."""
+
+    def __init__(self, waits):
+        self.lock, self.waits = threading.Lock(), waits
+
+    def __enter__(self):
+        if not self.lock.acquire(blocking=False):
+            self.waits.set()
+            assert self.lock.acquire(timeout=ENOUGH)
+
+    def __exit__(self, *error):
+        self.lock.release()
+
+
+class Replies:
+    """The pipe to the run: the kind of each message, and whether the caller had ended when it was written."""
+
+    def __init__(self, process):
+        self.process, self.got = process, []
+
+    def write(self, data):
+        self.got.append((pipes.HEAD.unpack(bytes(data[:pipes.HEAD.size]))[0], self.process.ended.is_set()))
+        return len(data)
+
+
+class AtOnce:
+    """Callers with a made up process at work, and two threads that end it. The first is held in the process. The
+    second has then either come to wait for the first or returned, and `early` says whether it returned."""
+
+    def __init__(self, process, first, second):
+        self.process, self.replies, self.returned = process, Replies(process), {}
+        self.callers = with_a_caller(process, self.replies)
+        came = threading.Event()  # the second thread waits, or it has returned
+        self.callers.ending = Watched(came)
+        self.threads = [self.thread("first", first, threading.Event()), self.thread("second", second, came)]
+        self.threads[0].start()
+        assert process.reached.wait(ENOUGH)
+        self.threads[1].start()
+        try:
+            assert came.wait(ENOUGH)
+            self.early, self.said_early = "second" in self.returned, list(self.replies.got)
+        except BaseException:
+            process.let_go.set()
+            raise
+
+    def thread(self, name, what, done):
+        def go():
+            arguments = (1,) if what == "give_up" else ()
+            result = getattr(self.callers, what)(*arguments)
+            self.returned[name] = (result, self.process.ended.is_set())
+            done.set()
+        return threading.Thread(target=go, daemon=True)
+
+    def finish(self):
+        self.process.let_go.set()
+        for thread in self.threads:
+            thread.join(ENOUGH)
+        assert not any(thread.is_alive() for thread in self.threads)
+
+
+def with_a_caller(process, replies=None):
+    callers = launching.Callers(None, {}, replies)
+    callers.attempt, callers.process = 1, process
+    return callers
+
+
+@pytest.mark.parametrize("held", ["kill", "wait"])
+@pytest.mark.parametrize("first, second", [("end", "close"), ("close", "close"), ("close", "end"), ("give_up", "close"),
+                                           ("close", "give_up")])
+def test_nobody_goes_on_while_another_thread_is_still_ending_the_caller(first, second, held):
+    process = MadeUpProcess(held)
+    both = AtOnce(process, first, second)
+    both.finish()
+    assert not both.early and both.said_early == []
+    assert both.returned["first"][1] and both.returned["second"][1]  # it had ended when each of them returned
+    assert process.calls == ["kill", "wait"] and both.callers.process is None
+    assert both.replies.got == ([(pipes.GONE, True)] if "give_up" in (first, second) else [])
+    assert both.returned["second"][0] is (True if second == "end" else None)
+
+
+@pytest.mark.parametrize("fails", ["kill", "wait"])
+@pytest.mark.parametrize("second, failures", [("end", 1), ("end", 2), ("close", 1), ("give_up", 1), ("give_up", 2)])
+def test_after_an_end_that_failed_the_thread_that_waited_tries_again_on_the_same_caller(second, failures, fails):
+    process = MadeUpProcess("kill", failures, fails)
+    both = AtOnce(process, "end", second)
+    both.finish()
+    ends = failures == 1  # the second attempt works
+    assert not both.early and both.said_early == []
+    assert both.returned["first"][0] is False and process.calls.count("kill") == 2
+    assert process.ended.is_set() is ends and both.callers.process is (None if ends else process)
+    if second == "end":
+        assert both.returned["second"] == (ends, ends)
+    assert both.replies.got == ([] if second != "give_up" else [(pipes.GONE, True)] if ends else
+                                [(pipes.NOT_GONE, False)])
+
+
+@pytest.mark.parametrize("fails", ["kill", "wait"])
+def test_a_caller_that_is_not_shown_to_have_ended_keeps_its_place_and_is_tried_again(fails):
+    process = MadeUpProcess(failures=3, fails=fails)
+    callers = with_a_caller(process, Replies(process))
+    assert callers.end() is False and callers.process is process
+    callers.give_up(1)
+    assert callers.replies.got == [(pipes.NOT_GONE, False)] and callers.process is process
+    callers.close()
+    assert callers.process is process and not process.ended.is_set()
+    assert callers.end() is True and callers.process is None and process.calls.count("kill") == 4
+    assert callers.end() is True and process.calls.count("kill") == 4  # there is none any more
+
+
+@pytest.mark.parametrize("held", ["kill", "wait"])
+def test_a_start_and_a_callers_own_end_are_not_held_up_while_a_caller_is_ended(held):
+    """Neither start() nor wait() needs the lock for ending, and it is not held together with theirs for long. So they
+    get through while another thread is ending the caller, and no two threads can wait for each other."""
+    process = MadeUpProcess(held)
+    callers = with_a_caller(process, Replies(process))
+    ending = threading.Thread(target=callers.close, daemon=True)
+    ending.start()
+    assert process.reached.wait(ENOUGH)
+    others = [threading.Thread(target=callers.start, args=(2, b""), daemon=True),
+              threading.Thread(target=callers.wait, args=(1, process, b""), daemon=True)]
+    for thread in others:
+        thread.start()
+    for thread in others:
+        thread.join(ENOUGH)
+    through = not any(thread.is_alive() for thread in others)
+    process.let_go.set()
+    ending.join(ENOUGH)
+    assert through and not ending.is_alive()
+    assert callers.attempt == 1 and callers.process is None and callers.replies.got == []  # none started, none answered
