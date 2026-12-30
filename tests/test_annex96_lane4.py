@@ -1,9 +1,11 @@
 """Lane 4's controller: when it asks, what it counts, that every hour goes through once, and what it can change. Made up
 homes and no simulator."""
 
+import hashlib
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -17,10 +19,12 @@ import hindsight as hs  # noqa: E402
 import lane4  # noqa: E402
 import lane4_advisor as adv  # noqa: E402
 import lane4_input as li  # noqa: E402
+import lane4_spending as sp  # noqa: E402
 import mpc  # noqa: E402
-from annex96_lane4_fakes import NAMES, advisor, hours, information, patch_the_harness  # noqa: E402
+from annex96_lane4_fakes import NAMES, advisor, hours, information, patch_the_harness, purse  # noqa: E402
 from fingerprint import fingerprint  # noqa: E402
 from lane3 import FROZEN, Lane3  # noqa: E402
+from lane4_pipes import LauncherGone  # noqa: E402
 from runner import Refused  # noqa: E402
 from test_annex96_lane3 import observed, parameters, planner, view  # noqa: E402
 
@@ -36,6 +40,7 @@ class Told:
     """An advisor without a process: a list of branches, and everything it was asked."""
 
     lane, described = adv.STAND_IN_RUN, staticmethod(lambda: {})
+    launcher = SimpleNamespace(check=lambda: None)
 
     def __init__(self, branches=(1,)):
         self.branches, self.asked = branches, []
@@ -270,6 +275,68 @@ def test_what_is_reported_about_a_run_is_kept_beside_its_log(made):
     assert checks == made["result"]["checks"] and checks["log_sha256"] == made["result"]["sha256"]
     assert (checks["scheduled_decisions"], checks["calls"], checks["retries"], checks["fallbacks"]) == (3, 3, 2, 1)
     assert checks["invalid_replies"] == 2 and checks["missing_replies"] == 1 and checks["costs_are_simulated"] is True
+
+
+def test_a_whole_run_leaves_both_marks_with_the_hashes_of_its_two_logs(made):
+    lines = [json.loads(x) for x in (made["folder"] / "ledger.jsonl").read_text().splitlines()]
+    assert [x["event"] for x in lines[-2:]] == ["decisions_finished", "run_complete"]
+    hashes = [hashlib.sha256((made["folder"] / n).read_bytes()).hexdigest() for n in ("a.jsonl", "a.advisor.jsonl")]
+    assert [lines[-1]["hourly_log_sha256"], lines[-1]["advisor_log_sha256"]] == hashes
+
+
+@pytest.mark.parametrize("where", ["after the last decision", "in the last step", "after the harness"])
+def test_a_run_that_breaks_off_after_its_last_decision_has_only_the_first_mark(tmp_path, monkeypatch, where):
+    monkeypatch.setattr(mpc.Planner, "plan", no_plan)
+    env, own_parameters = made_up.make()
+    own = advisor(tmp_path)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("broken off")
+
+    if where == "after the last decision":
+        act = lane4.Lane4.act
+        monkeypatch.setattr(lane4.Lane4, "act", lambda self, shown: broken() if shown.step == 60 else act(self, shown))
+    elif where == "in the last step":
+        monkeypatch.setattr(adv.Advisor, "finish", broken)
+    else:
+        monkeypatch.setattr(adv.Advisor, "complete", broken)
+    with pytest.raises(RuntimeError, match="broken off"):
+        lane4.run(own, tmp_path / "a.jsonl", parameters=own_parameters, start=lambda: env)
+    own.purse.close()
+    assert purse(tmp_path).states == {"a": sp.BETWEEN}
+
+
+def test_a_log_that_changed_after_it_was_closed_is_not_marked_complete(tmp_path, monkeypatch):
+    monkeypatch.setattr(mpc.Planner, "plan", no_plan)
+    env, own_parameters = made_up.make()
+    own, run = advisor(tmp_path), harness.run
+
+    def changed(*args, **kwargs):
+        made = run(*args, **kwargs)
+        (tmp_path / "a.advisor.jsonl").write_text("other")
+        return made
+
+    monkeypatch.setattr(harness, "run", changed)
+    with pytest.raises(RuntimeError, match="not what it was"):
+        lane4.run(own, tmp_path / "a.jsonl", parameters=own_parameters, start=lambda: env)
+    assert own.purse.states == {"a": sp.BETWEEN}
+
+
+def test_a_run_stops_at_its_next_hour_when_the_launcher_is_gone(tmp_path, monkeypatch):
+    monkeypatch.setattr(mpc.Planner, "plan", no_plan)
+    env, own_parameters = made_up.make()
+    own, act = advisor(tmp_path), lane4.Lane4.act
+
+    def and_then_it_goes(self, shown):
+        if shown.step == 30:
+            own.launcher.requests.close()
+            own.launcher.listener.join(30)
+        return act(self, shown)
+
+    monkeypatch.setattr(lane4.Lane4, "act", and_then_it_goes)
+    with pytest.raises(LauncherGone):
+        lane4.run(own, tmp_path / "a.jsonl", parameters=own_parameters, start=lambda: env)
+    assert env.time_step == 30 and own.purse.states == {"a": sp.STARTED}
 
 
 def test_a_run_with_a_stand_in_is_no_lane_is_never_official_and_gets_nothing_of_the_future(made, tmp_path):

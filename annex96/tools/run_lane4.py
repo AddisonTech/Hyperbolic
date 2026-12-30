@@ -1,9 +1,17 @@
-"""Lane 4's offline checks with a stand in, which is no model (PREREG.md, "Lane 4, design"). None of them is a lane 4
-run, and none of them costs anything.
+"""Lane 4's runs and checks (PREREG.md, "Lane 4, design"). What asks a caller for anything is started by the launcher:
+
+    python annex96/lane4_launcher.py two_days
+    python annex96/lane4_launcher.py prove
+    python annex96/lane4_launcher.py paid KIND RUN PROMPT
+
+The rest asks nobody and is started here:
 
     python annex96/tools/run_lane4.py replay
-    python annex96/tools/run_lane4.py two_days
-    python annex96/tools/run_lane4.py prove
+    python annex96/tools/run_lane4.py prompts
+    python annex96/tools/run_lane4.py clear_trip "HEADING OF THE ENTRY IN PREREG.md" [--stand_in]
+
+The first two and replay are offline checks with a stand in, which is no model, or with nobody. None of them is a lane 4
+run, and none of them costs anything.
 
 replay    Reads lane 3's official January log and gives the input builder what that run was shown, as if it were a
           lane 4 run that used branch 1 every day. No simulator. Prints the size of each input block, and compares what
@@ -13,8 +21,18 @@ two_days  Runs the simulator with its full January horizon and stops before step
 prove     The registered proof: a whole January with a stand in that answers branch 1 has to give lane 3's official
           log, by the comparison the hindsight diagnostic's forced run used. It needs a clean tree.
 
-Logs and the stand in's own ledger go to annex96_runs/lane4_stand_in in the home folder. The costs in it are simulated,
-and the maximum cost of one attempt used here is made up. It is not lane 4's.
+paid      A lane 4 run with the model. KIND is development or january, RUN its number and PROMPT 1 to 5. In development
+          the run number settles the prompt: runs 1 to 5 are prompts 1 to 5, and so are runs 6 to 10. It needs a clean
+          tree, all five prompt texts and a date from 2027-01-01 on. February is scored in a session of its own and is
+          refused here. Logs and the ledger go to annex96_runs/lane4.
+prompts   Prints the hashes of the shared part, of each guidance and of each full text, or which texts are missing.
+clear_trip
+          Lets attempts be made again after the ledger has tripped (lane4_spending.py), once the trip has been reviewed
+          in an entry of PREREG.md. The heading is given without its ### and is kept in the ledger. With --stand_in it
+          is the stand in's ledger. Nothing else ever clears a trip.
+
+The stand in's logs and its own ledger go to annex96_runs/lane4_stand_in in the home folder. The costs in it are
+simulated, and the maximum cost of one attempt used there is made up. It is not lane 4's.
 """
 
 from __future__ import annotations
@@ -32,13 +50,17 @@ sys.path[:0] = [str(HERE), str(HERE / "tools")]
 
 import harness  # noqa: E402
 import hindsight as hs  # noqa: E402
+import lane4_prompts  # noqa: E402
+import lane4_settings as settings  # noqa: E402
+import lane4_spending  # noqa: E402
 import run_hindsight  # noqa: E402
 import runner  # noqa: E402
 import scorer  # noqa: E402
 from lane3 import FROZEN, Lane3  # noqa: E402
 from lane4 import decision_days, differs_from_the_planner, held_now, refuse_the_key, run  # noqa: E402
-from lane4_advisor import PLACEHOLDER, Advisor, StandIn, advisor_log  # noqa: E402
+from lane4_advisor import PLACEHOLDER, Advisor, Model, Prompt, StandIn, advisor_log  # noqa: E402
 from lane4_input import HISTORY_COLUMNS, HOME_COLUMNS, InputBuilder, digest  # noqa: E402
+from lane4_pipes import Launcher, inherited  # noqa: E402
 from lane4_spending import SCHEDULED, STAND_IN, Purse  # noqa: E402
 
 SIMULATED = {"maximum": "0.01", "price_in": 1, "price_out": 5}  # made up, for the stand in's ledger only
@@ -170,9 +192,9 @@ def replay_command() -> int:
 
 # The runs with a stand in
 
-def branch_1(ledger: Path = STAND_IN, scheduled: Mapping = SCHEDULED) -> Advisor:
+def branch_1(launcher: Launcher, ledger: Path = STAND_IN, scheduled: Mapping = SCHEDULED) -> Advisor:
     """The stand in that always answers branch 1, with its own ledger."""
-    return Advisor(StandIn(), PLACEHOLDER, Purse(ledger, **SIMULATED, stand_in=True, scheduled=scheduled))
+    return Advisor(StandIn(), PLACEHOLDER, Purse(ledger, **SIMULATED, stand_in=True, scheduled=scheduled), launcher)
 
 
 def decisions(path: Path) -> list[dict]:
@@ -225,12 +247,12 @@ def rows_that_differ(path: Path, reference: Path, count: int) -> dict:
             "different": [n for n, (a, b) in enumerate(zip(mine, its[:count]), 1) if a != b]}
 
 
-def two_days_command() -> int:
+def two_days_command(launcher: Launcher) -> int:
     reference, _ = run_hindsight.official(3)
     log = harness.read_log(reference)
     count = (LAST_STEP_OF_TWO_DAYS + 1) * (len(log["header"]["homes"]) + 1)
     path = STAND_IN.parent / f"two_days_{time.strftime('%Y%m%d_%H%M%S')}.jsonl"
-    advisor = branch_1()
+    advisor = branch_1(launcher)
     try:
         first_days(advisor, path, LAST_STEP_OF_TWO_DAYS, runner.start)
     finally:
@@ -254,11 +276,11 @@ def two_days_command() -> int:
     return 1 if wrong else 0
 
 
-def prove(name: str, start=None, parameters: Mapping | None = None, folder: Path = STAND_IN.parent,
+def prove(name: str, launcher: Launcher, start=None, parameters: Mapping | None = None, folder: Path = STAND_IN.parent,
           scheduled: Mapping = SCHEDULED) -> dict:
     """The registered proof. What counts as the same is run_hindsight.against_the_official_log(), as it is."""
     reference, sha = run_hindsight.official(3)
-    advisor = branch_1(folder / STAND_IN.name, scheduled)
+    advisor = branch_1(launcher, folder / STAND_IN.name, scheduled)
     try:
         made = run(advisor, folder / f"{name}.jsonl", parameters=parameters, start=start)
     finally:
@@ -270,23 +292,110 @@ def prove(name: str, start=None, parameters: Mapping | None = None, folder: Path
             "checks": made["checks"]}
 
 
-def prove_command() -> int:
+def prove_command(launcher: Launcher) -> int:
     commit, clean = harness.code_state()
     if not clean:
         raise SystemExit("commit first")
-    found = prove(f"proof_{commit[:7]}")
+    found = prove(f"proof_{commit[:7]}", launcher)
     if harness.code_state() != (commit, True):
         found = {**found, "passed": False, "stopped": "the code or the tree changed while it ran"}
     print(json.dumps(found, indent=2))
     return 0 if found["passed"] else 1
 
 
+# The runs with the model
+
+def check_the_run(kind: str, number: int, prompt: int) -> None:
+    """Refuse what is not a registered run of this command."""
+    if kind == "february":
+        raise runner.Refused("February is scored in a session of its own, which this command is not")
+    most = {"development": lane4_spending.DEVELOPMENT_RUNS, "january": lane4_spending.MEASUREMENT_RUNS}
+    if kind not in most or not 1 <= number <= most[kind] or prompt not in lane4_prompts.NAMES:
+        raise runner.Refused(f"there is no {kind} run {number} with prompt {prompt}")
+    if kind == "development" and prompt != (number - 1) % len(lane4_prompts.NAMES) + 1:
+        raise runner.Refused(f"development run {number} is registered with another prompt than {prompt}")
+
+
+def paid(launcher: Launcher, kind: str, number: int, prompt: int, start=None, parameters: Mapping | None = None) -> dict:
+    """One paid run. Everything that can refuse it comes before the ledger is opened."""
+    lane4_spending.not_before_2027(lane4_spending.first_date())
+    check_the_run(kind, number, prompt)
+    text = lane4_prompts.full_text(prompt)
+    commit, clean = harness.code_state()
+    if not clean:
+        raise runner.Refused("a paid run needs a clean tree")
+    name = f"{kind}_{number}_prompt_{prompt}_{commit[:7]}_{time.strftime('%Y%m%d_%H%M%S')}"
+    purse = Purse(lane4_spending.PAID, settings.MAXIMUM, settings.PRICE_IN, settings.PRICE_OUT, stand_in=False)
+    try:
+        advisor = Advisor(Model(), Prompt(prompt, text), purse, launcher, kind=kind, number=number)
+        return run(advisor, lane4_spending.PAID.parent / f"{name}.jsonl", run_number=number,
+                   official=kind != "development", start=start, parameters=parameters)
+    finally:
+        purse.close()
+
+
+def paid_command(launcher: Launcher, kind: str, number: int, prompt: int) -> int:
+    made = paid(launcher, kind, number, prompt)
+    print(json.dumps({"code_commit": made["code_commit"], "clean_tree": made["clean_tree"], "checks": made["checks"]},
+                     indent=2))
+    return 0
+
+
+def prompts_command() -> int:
+    if lane4_prompts.missing():
+        print("missing: " + ", ".join(lane4_prompts.missing()))
+        return 1
+    print(json.dumps(lane4_prompts.hashes(), indent=2))
+    return 0
+
+
+def clear_trip(entry: str, stand_in: bool = False) -> list[int]:
+    """The separate, deliberate command. It opens no ledger that is not there."""
+    path = STAND_IN if stand_in else lane4_spending.PAID
+    if not path.exists():
+        raise runner.Refused("there is no such ledger")
+    money = SIMULATED if stand_in else {
+        "maximum": settings.MAXIMUM, "price_in": settings.PRICE_IN, "price_out": settings.PRICE_OUT}
+    purse = Purse(path, **money, stand_in=stand_in)
+    try:
+        return purse.clear(entry)
+    finally:
+        purse.close()
+
+
+def clear_trip_command(entry: str, stand_in: bool) -> int:
+    print(f"cleared: attempts {clear_trip(entry, stand_in)}, reviewed in: {entry}")
+    return 0
+
+
 def main(arguments: list[str] | None = None) -> int:
-    commands = {"replay": replay_command, "two_days": two_days_command, "prove": prove_command}
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("what", choices=tuple(commands))
+    commands = parser.add_subparsers(dest="what", required=True)
+    commands.add_parser("replay").set_defaults(go=lambda a: replay_command())
+    commands.add_parser("prompts").set_defaults(go=lambda a: prompts_command())
+    clear = commands.add_parser("clear_trip")
+    clear.add_argument("entry")
+    clear.add_argument("--stand_in", action="store_true")
+    clear.set_defaults(go=lambda a: clear_trip_command(a.entry, a.stand_in))
+    asking = {"two_days": lambda a, launcher: two_days_command(launcher),
+              "prove": lambda a, launcher: prove_command(launcher),
+              "paid": lambda a, launcher: paid_command(launcher, a.kind, a.run, a.prompt)}
+    for name, go in asking.items():
+        command = commands.add_parser(name)
+        command.add_argument("--pipes", nargs=2, type=int, help=argparse.SUPPRESS)  # given by the launcher
+        command.set_defaults(asks=go)
+        if name == "paid":
+            command.add_argument("kind", choices=tuple(SCHEDULED))
+            command.add_argument("run", type=int)
+            command.add_argument("prompt", type=int)
     refuse_the_key()
-    return commands[parser.parse_args(arguments).what]()
+    chosen = parser.parse_args(arguments)
+    if "go" in chosen:
+        return chosen.go(chosen)
+    if not chosen.pipes:
+        raise SystemExit(f"start it with: python annex96/lane4_launcher.py {chosen.what}")
+    replies, requests = chosen.pipes
+    return chosen.asks(chosen, Launcher(inherited(replies, False), inherited(requests, True)))
 
 
 if __name__ == "__main__":

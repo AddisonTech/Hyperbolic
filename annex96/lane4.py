@@ -1,6 +1,6 @@
 """Lane 4 (PREREG.md, "Lane 4, design"): lane 3 with an advisor that picks one of 27 registered settings a day.
 
-    result = run(Advisor(StandIn(), PLACEHOLDER, purse), path)
+    result = run(Advisor(StandIn(), PLACEHOLDER, purse, launcher), path)
 
 Lane3 and the planner are used as they are. The advisor is asked at step 0 and at every step whose action lands in the
 first hour of a new day, and its branch sets heat_price, stored_value and tomorrow_weight for that day. The other
@@ -16,6 +16,9 @@ One hour goes through once, in this order:
 The planner adds surprise holds in the first half of step 4 and works out margin holds in the second, so before step 4
 its own fields are an hour old. held_now() is the planner's rule applied to the view that step 4 is about to be given.
 It reads and changes nothing. What the planner then logs for the hour has to be the same counts, or the run stops.
+
+A run is started by lane4_launcher.py, and stops at its next hour if the launcher is gone. It is marked complete in the
+ledger only here, in run(), once the harness has written, closed and hashed the hourly log.
 """
 
 from __future__ import annotations
@@ -85,6 +88,7 @@ class Lane4(Lane3):
         self.builder, self.days = InputBuilder(info), decision_days(info.steps)
 
     def act(self, shown) -> harness.Decision:
+        self.advisor.launcher.check()
         self.builder.take(shown)
         view, held = self.view(shown), None
         if shown.step in self.days:
@@ -109,6 +113,7 @@ class Lane4(Lane3):
 
     def finish(self, shown) -> dict:
         """The last step: nothing is left to decide, and neither the builder nor the planner takes it in."""
+        self.advisor.launcher.check()
         return self.advisor.finish()
 
 
@@ -121,6 +126,8 @@ def run(advisor: Advisor, path: Path, *, run_number: int = 1, official: bool = F
     controller = Lane4(advisor, parameters)
     advisor.begin(path)
     try:
-        return harness.run(controller, path, run_number=run_number, official=official, start=start)
+        result = harness.run(controller, path, run_number=run_number, official=official, start=start)
+        advisor.complete(result["path"], result["sha256"])
+        return result
     finally:
         advisor.close()

@@ -14,7 +14,8 @@ sys.path[:0] = [str(ROOT / "annex96"), str(ROOT / "annex96" / "tools"), str(Path
 import annex96_hindsight_fakes as made_up  # noqa: E402
 import harness  # noqa: E402
 import run_lane4 as tool  # noqa: E402
-from annex96_lane4_fakes import THREE_DAYS, patch_the_harness  # noqa: E402
+from annex96_lane4_fakes import THREE_DAYS, launcher, patch_the_harness  # noqa: E402
+from lane4_advisor import StandIn  # noqa: E402
 from lane3 import FROZEN, Lane3  # noqa: E402
 from runner import Refused  # noqa: E402
 
@@ -29,7 +30,7 @@ def ran(tmp_path_factory):
         path = harness.run(Lane3(parameters, **FROZEN), folder / "lane3_a.jsonl", official=True, start=lambda: env)["path"]
         official = path, hashlib.sha256(path.read_bytes()).hexdigest()
         patch.setattr(tool.run_hindsight, "official", lambda lane: official)
-        found = tool.prove("proof", lambda: made_up.make()[0], parameters, folder, THREE_DAYS)
+        found = tool.prove("proof", launcher(), lambda: made_up.make()[0], parameters, folder, THREE_DAYS)
     return {"folder": folder, "official": official, "parameters": parameters, "found": found,
             "log": harness.read_log(path)}
 
@@ -55,15 +56,15 @@ def test_the_proof_uses_the_forced_runs_comparison_as_it_is():
 
 
 def test_another_branch_does_not_pass(ran, tmp_path, monkeypatch):
-    monkeypatch.setattr(tool, "StandIn", lambda: tool.sys.modules["lane4_advisor"].StandIn((1, 9)))
-    found = tool.prove("proof", lambda: made_up.make()[0], ran["parameters"], tmp_path, THREE_DAYS)
+    monkeypatch.setattr(tool, "StandIn", lambda: StandIn((1, 9)))
+    found = tool.prove("proof", launcher((1, 9)), lambda: made_up.make()[0], ran["parameters"], tmp_path, THREE_DAYS)
     assert found["passed"] is False and found["official_log"]["passed"] is False
     assert any("branch 1" in w for w in found["advisor_log"])
 
 
 def test_a_fallback_to_branch_1_does_not_pass_for_the_stand_ins_answer(ran, tmp_path, monkeypatch):
-    monkeypatch.setattr(tool, "StandIn", lambda: tool.sys.modules["lane4_advisor"].StandIn((1, "code_fence", "silent", 1)))
-    found = tool.prove("proof", lambda: made_up.make()[0], ran["parameters"], tmp_path, THREE_DAYS)
+    monkeypatch.setattr(tool, "StandIn", lambda: StandIn((1, "code_fence", "silent", 1)))
+    found = tool.prove("proof", launcher((1, "code_fence", "silent", 1)), lambda: made_up.make()[0], ran["parameters"], tmp_path, THREE_DAYS)
     assert found["official_log"]["passed"] is True and found["passed"] is False  # the rows are the same all the same
 
 
@@ -71,11 +72,20 @@ def test_the_proof_needs_a_clean_tree_and_no_command_starts_with_the_key(monkeyp
     monkeypatch.setattr(harness, "code_state", lambda: ("0" * 40, False))
     monkeypatch.setattr(tool, "prove", lambda *a, **k: pytest.fail("the proof was run"))
     with pytest.raises(SystemExit, match="commit first"):
-        tool.main(["prove"])
+        tool.prove_command(None)
     monkeypatch.setenv("HYPERBOLIC_ANTHROPIC_KEY", "x")
-    for command in ("replay", "two_days", "prove"):
+    for command in (["replay"], ["prompts"], ["two_days"], ["prove"], ["paid", "development", "1", "1"],
+                    ["clear_trip", "x"]):
         with pytest.raises(Refused, match="without it"):
-            tool.main([command])
+            tool.main(command)
+
+
+@pytest.mark.parametrize("command", [["two_days"], ["prove"], ["paid", "development", "1", "1"]])
+def test_what_asks_a_caller_is_only_started_by_the_launcher(monkeypatch, command):
+    for name in ("prove", "first_days", "paid"):
+        monkeypatch.setattr(tool, name, lambda *a, **k: pytest.fail("it was started"))
+    with pytest.raises(SystemExit, match=f"lane4_launcher.py {command[0]}"):
+        tool.main(command)
 
 
 def test_the_replay_of_a_log_gives_the_inputs_of_the_run_itself(ran):
@@ -119,7 +129,7 @@ def test_a_day_that_is_not_the_scorers_is_found(ran):
 
 def test_the_first_days_keep_the_whole_horizon_and_stop_before_the_next_step(ran, tmp_path):
     env = made_up.make()[0]
-    own = tool.branch_1(tmp_path / "ledger.jsonl", THREE_DAYS)
+    own = tool.branch_1(launcher(), tmp_path / "ledger.jsonl", THREE_DAYS)
     path = tool.first_days(own, tmp_path / "a.jsonl", 47, lambda: env, ran["parameters"])
     assert env.time_step == 47 and len(env.landed) == 47
     assert json.loads(tool.run_hindsight.split(path)[0])["steps"] == 72

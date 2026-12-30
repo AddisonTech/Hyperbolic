@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import socket
 import sys
+import threading
+from fractions import Fraction
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [p for p in (str(ROOT / "annex96"), str(ROOT / "annex96" / "tools"), str(Path(__file__).parent))
@@ -12,6 +18,9 @@ sys.path[:0] = [p for p in (str(ROOT / "annex96"), str(ROOT / "annex96" / "tools
 import harness  # noqa: E402
 import lane3  # noqa: E402
 import lane4_advisor as adv  # noqa: E402
+import lane4_launcher  # noqa: E402
+import lane4_pipes  # noqa: E402
+import lane4_prompts  # noqa: E402
 import lane4_spending as sp  # noqa: E402
 from annex96_hindsight_fakes import Thermostat  # noqa: E402
 from test_annex96_lane3 import SIZE, observed  # noqa: E402
@@ -19,8 +28,14 @@ from test_annex96_lane3 import SIZE, observed  # noqa: E402
 COSTS = {"maximum": "0.01", "price_in": 1, "price_out": 5}
 THREE_DAYS = {**sp.SCHEDULED, "development": 3}
 NAMES = ("resstock-amy2018-2021-release-1-112208", "resstock-amy2018-2021-release-1-4421")
-FILES = ("lane4.py", "lane4_advisor.py", "lane4_input.py", "lane4_spending.py", "lane4_stand_in.py",
-         "tools/run_lane4.py")
+CALLER = "lane4_caller.py"
+FILES = ("lane4.py", "lane4_advisor.py", CALLER, "lane4_input.py", "lane4_launcher.py", "lane4_pipes.py",
+         "lane4_prompts.py", "lane4_settings.py", "lane4_spending.py", "lane4_stand_in.py", "tools/run_lane4.py")
+OPEN = []  # the launchers of the tests so far
+
+
+def refuse_a_connection(*args, **kwargs):
+    pytest.fail("something tried to reach a network address")  # not an Exception, so no caller can swallow it
 
 
 def patch_the_harness(monkeypatch):
@@ -31,6 +46,12 @@ def patch_the_harness(monkeypatch):
     monkeypatch.setattr(sp, "PAID", Path("no such folder") / "paid" / "ledger.jsonl")
     monkeypatch.setattr(sp.os, "fsync", lambda number: None)
     monkeypatch.delenv("HYPERBOLIC_ANTHROPIC_KEY", raising=False)
+    for name in ("connect", "connect_ex", "sendto"):
+        monkeypatch.setattr(socket.socket, name, refuse_a_connection)
+    for name in ("create_connection", "getaddrinfo", "gethostbyname"):
+        monkeypatch.setattr(socket, name, refuse_a_connection)
+    while OPEN:
+        OPEN.pop().close()
 
 
 def information(homes=NAMES, days=3):
@@ -60,6 +81,44 @@ def purse(folder, **changes):
     return sp.Purse(Path(folder) / "ledger.jsonl", **{**COSTS, "stand_in": True, "scheduled": THREE_DAYS, **changes})
 
 
-def advisor(folder, answers=(1,), usage=(1000, 100), limit=adv.TIME_LIMIT, kind="development", number=1, **changes):
-    return adv.Advisor(adv.StandIn(answers, usage), adv.PLACEHOLDER, purse(folder, **changes), kind=kind,
-                       number=number, limit=limit)
+def launcher(answers=(1,), usage=(1000, 100), command=None, environment=None):
+    """The launcher's own code in a thread of the test's process, at the other end of two real pipes. The callers it
+    starts are processes. By default they are the stand in."""
+    replies_out, replies_in = os.pipe()
+    requests_out, requests_in = os.pipe()
+    callers = lane4_launcher.Callers(
+        command or lane4_launcher.stand_in(answers, usage),
+        lane4_launcher.callers_environment() if environment is None else environment,
+        open(replies_in, "wb", buffering=0))
+    threading.Thread(target=lane4_launcher.serve, args=(open(requests_out, "rb", buffering=0), callers),
+                     daemon=True).start()
+    own = lane4_pipes.Launcher(open(replies_out, "rb", buffering=0), open(requests_in, "wb", buffering=0))
+    own.callers = callers
+    OPEN.append(own)
+    return own
+
+
+def advisor(folder, answers=(1,), usage=(1000, 100), limit=adv.TIME_LIMIT, kind="development", number=1, command=None,
+            **changes):
+    return adv.Advisor(adv.StandIn(answers), adv.PLACEHOLDER, purse(folder, **changes),
+                       launcher(answers, usage, command), kind=kind, number=number, limit=limit)
+
+
+def already_charged(folder, amount, **changes):
+    """A ledger with an earlier run that was cut off, whose one attempt is charged at this much."""
+    own = purse(folder, **changes)
+    own.begin("development", 1, "earlier")
+    own.write({"event": "attempt", "run": "earlier", "id": 1, "day": 1, "retry": False, "charged": str(amount)})
+    own.close()
+
+
+def charge_by_hand(own, amount):
+    """A charge that no attempt within the limits could bring about once a run has begun. The check at the start of a
+    run and the tripwire come before it. The check before every attempt has to hold by itself as well."""
+    own.costs[len(own.costs) + 1] = Fraction(amount)
+
+
+def write_prompts(monkeypatch):
+    """Made up texts in place of the five prompts, which nobody has written."""
+    monkeypatch.setattr(lane4_prompts, "SHARED", "A made up shared part. \u00e9\n")
+    monkeypatch.setattr(lane4_prompts, "GUIDANCE", {n: f"Made up guidance {n}." for n in range(1, 6)})
