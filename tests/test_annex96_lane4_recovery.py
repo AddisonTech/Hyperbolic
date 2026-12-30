@@ -39,19 +39,23 @@ def no_simulator(monkeypatch):
     patch_the_harness(monkeypatch)
 
 
-def run_until(folder, step, how, plan=None):
-    """A run that ends at a step after its last decision, and the parameters it was made with."""
+def run_until(folder, step, how, plan=None, answers=ANSWERS, usage=(1000, 100)):
+    """A run that ends at a step after its last decision, and the parameters it was made with. Without a step it ends
+    right after the last decision, before the hour of that decision is written down."""
     with pytest.MonkeyPatch.context() as patch:
         patch_the_harness(patch)
         if plan:
             patch.setattr(mpc.Planner, "plan", plan)
         env, parameters = made_up.make()
-        own, act = advisor(folder, ANSWERS), lane4.Lane4.act
+        own, act = advisor(folder, answers, usage), lane4.Lane4.act
 
         def ends(self, shown):
             if shown.step == step:
                 raise how
-            return act(self, shown)
+            done = act(self, shown)
+            if step is None and not own.purse.calls_left:
+                raise how
+            return done
 
         patch.setattr(lane4.Lane4, "act", ends)
         if isinstance(how, PowerLoss):
@@ -233,7 +237,83 @@ def more_rows_than_a_month(folder, patch):
         file.write(b"[1]\n" * 40)
 
 
+def several(*hows):
+    return lambda folder, patch: [how(folder, patch) for how in hows]
+
+
+def lines_changed(how, path="a.advisor.jsonl"):
+    """`how` changes the list of a file's whole lines."""
+    def change_them(folder, patch):
+        *lines, rest = (folder / path).read_bytes().split(b"\n")
+        how(lines)
+        (folder / path).write_bytes(b"\n".join([*lines, rest]))
+    return change_them
+
+
+def put(lines, number, **values):
+    """Change one of them. The number after the last one makes another out of the last."""
+    lines[number:number + 1] = [json.dumps({**json.loads([*lines, lines[-1]][number]), **values}).encode()]
+
+
+def in_the_ledger(number, **values):
+    """Change what the ledger has of an attempt."""
+    def change_it(lines):
+        at = next(n for n, x in enumerate(lines) if b'"attempt"' in x and json.loads(x)["id"] == number)
+        lines[at] = json.dumps({**json.loads(lines[at]), **values}).encode()
+    return lines_changed(change_it, "ledger.jsonl")
+
+
+def without_the_last_attempt(lines):
+    lines[:] = [x for x in lines if json.loads(x).get("id") != 5]
+
+
+def places_changed(one, two):
+    def change_them(lines):
+        lines[one], lines[two] = lines[two], lines[one]
+    return lines_changed(change_them)
+
+
 SAME = "0" * 64
+VALID = '{"branch": 11, "reason": "made up"}'  # what the retry of the second day says too, but for the reason
+# The lines of the advisor's log: 1 a call and 2 its decision. 3 a call without a valid reply, 4 a retry with one and 5
+# the decision. 6 a call and 7 a retry without a valid reply and 8 the fallback. In the ledger the attempts are 1 to 5.
+ATTEMPTS = {
+    # the log and the ledger
+    "a retry is not in the log": lines_changed(lambda lines: lines.pop(4)),
+    "a call is not in the log": lines_changed(lambda lines: lines.pop(1)),
+    "a call is in the log twice": lines_changed(lambda lines: lines.insert(3, lines[3])),
+    "the ledger has another day": in_the_ledger(2, day=1),
+    "the ledger has a call for the retry": in_the_ledger(3, retry=False),
+    "the ledger has one less": lines_changed(without_the_last_attempt, "ledger.jsonl"),
+    "the log has a retry for the call": advisors(3, lambda r: r.update(record="retry")),
+    "the log has an attempt of another day": advisors(7, lambda r: r.update(day=2)),
+    "the attempts are not in order": places_changed(3, 4),
+    "an attempt is logged as refused": advisors(7, lambda r: r.update(record="refused", why="made up")),
+    # the decision and its attempts
+    "an attempt of another day in both": several(advisors(3, lambda r: r.update(day=1)), in_the_ledger(2, day=1)),
+    "an attempt after its decision": places_changed(7, 8),
+    "a refusal after the last decision": lines_changed(lambda lines: put(lines, len(lines), record="refused")),
+    "the step of a call": advisors(3, lambda r: r.update(step=r["step"] + 1)),
+    "the step of a retry": advisors(4, lambda r: r.update(step=r["step"] + 1)),
+    "the input hash of a call": advisors(1, lambda r: r.update(input_sha256=SAME)),
+    "the input hash of a retry": advisors(7, lambda r: r.update(input_sha256=SAME)),
+    "the input hash of a decision": of_decision(1, input_sha256=SAME),
+    "a day that is true": advisors(1, lambda r: r.update(day=True)),
+    # the replies, whatever the log says of them
+    "a reply that is not valid": advisors(1, lambda r: r.update(reply='{"branch": 4}')),
+    "no reply where one was used": advisors(4, lambda r: r.update(reply=None)),
+    "a reply that is no text": advisors(4, lambda r: r.update(reply=11)),
+    "a reply with another branch": advisors(1, lambda r: r.update(reply=VALID)),
+    "a retry after a call with a valid reply": advisors(3, lambda r: r.update(reply=VALID)),
+    "a fallback after a valid call": advisors(6, lambda r: r.update(reply=VALID)),
+    "a fallback after a valid retry": advisors(7, lambda r: r.update(reply=VALID)),
+    "a call without a valid reply and nothing after it": several(
+        lines_changed(lambda lines: lines.pop(7)), lines_changed(without_the_last_attempt, "ledger.jsonl")),
+    # the reason for a fallback
+    "a fallback that is not said": of_decision(2, fallback=None),
+    "a fallback that was none": of_decision(1, fallback=adv.BOTH_FAILED, branch_used=1),
+    "a fallback for another reason": of_decision(2, fallback=adv.NO_CALL),
+}
 FAILS = {
     "the prompt in the hourly log": (recovery.PROMPT, hourly(0, lambda h: h["settings"].update(prompt_sha256=SAME))),
     "the prompt in the advisor's log": (recovery.PROMPT, advisors(0, lambda h: h.update(prompt_sha256=SAME))),
@@ -258,8 +338,10 @@ FAILS = {
     "a branch that is none": (recovery.ONE_RECORD, of_decision(1, branch_used=28)),
     "a branch that is true": (recovery.ONE_RECORD, of_decision(1, branch_used=True)),
     "a fallback to another branch": (recovery.ONE_RECORD, of_decision(2, branch_used=2)),
-    "the hash of an input block": (recovery.INPUTS, of_decision(1, input_sha256=SAME)),
-    "another branch than was used": (recovery.INPUTS, of_decision(1, branch_used=12)),
+    "another branch than was used": (recovery.ONE_RECORD, of_decision(1, branch_used=12)),
+    "the hash of an input block": (recovery.INPUTS, several(*(
+        advisors(n, lambda r: r.update(input_sha256=SAME)) for n in (3, 4, 5)))),
+    **{name: (recovery.ONE_RECORD, how) for name, how in ATTEMPTS.items()},
     "one digit of a row": (recovery.ROWS, hourly(20, lambda row: row[:-1] + [0.123])),
     "a row that is missing": (recovery.ROWS, lambda folder, patch: (folder / "a.jsonl").write_bytes(
         b"\n".join(line for n, line in enumerate((folder / "a.jsonl").read_bytes().split(b"\n")) if n != 9))),
@@ -287,6 +369,145 @@ def test_every_check_loses_the_run_by_itself(left, gone, monkeypatch, name):
 
 def test_there_is_a_failing_case_for_every_check():
     assert {check for check, _ in FAILS.values()} == set(recovery.CHECKS)
+
+
+# The last day, with no hourly row after its decision
+
+LATE = (1, "branch_0", "no_reply", "code_fence", 11)  # branch 1 chosen, branch 1 imposed, and a retry on the last day
+
+
+@pytest.fixture(scope="module")
+def at_once(tmp_path_factory):
+    """The process is gone right after the last decision, and nobody wrote down the hashes of what is left."""
+    folder = tmp_path_factory.mktemp("at_once")
+    return folder, run_until(folder, None, PowerLoss(), no_plan, LATE)
+
+
+@pytest.fixture
+def late(at_once, tmp_path, monkeypatch):
+    monkeypatch.setattr(mpc.Planner, "plan", no_plan)
+    for path in at_once[0].iterdir():
+        shutil.copy2(path, tmp_path)
+    own = purse(tmp_path)
+    assert own.states == {"a": sp.BETWEEN} and own.runs["a"]["cut"] is None  # so no hash is compared first
+    own.close()
+    last_decision = records(tmp_path)[-1]
+    assert last_decision["record"] == "decision" and last_decision["fallback"] is None
+    rows = [json.loads(x) for x in (tmp_path / "a.jsonl").read_text().splitlines()[1:]]
+    assert len(rows) == last_decision["step"] * ONE_HOUR  # the hours before it, and not the one it was made in
+    return tmp_path
+
+
+def records(folder):
+    return [json.loads(x) for x in (folder / "a.advisor.jsonl").read_text().splitlines()[1:]]
+
+
+def test_branch_1_chosen_and_branch_1_imposed_are_told_apart_and_both_pass(late, at_once):
+    chosen, imposed, _ = [r for r in records(late) if r["record"] == "decision"]
+    assert (chosen["branch_used"], chosen["fallback"]) == (1, None)
+    assert (imposed["branch_used"], imposed["fallback"]) == (1, adv.BOTH_FAILED)
+    assert recover(late, at_once[1])["passed"] is True
+
+
+LATE_FAILS = {
+    "another branch in the last decision": lambda lines: put(lines, 8, branch_used=12),
+    "branch 1 in the last decision": lambda lines: put(lines, 8, branch_used=1),
+    "the last retry is not in the log": lambda lines: lines.pop(7),
+    "the last call is not in the log": lambda lines: lines.pop(6),
+    "the last retry has another reply": lambda lines: put(lines, 7, reply='{"branch": 12, "reason": "made up"}'),
+    "the last retry has no valid reply": lambda lines: put(lines, 7, reply="branch 11"),
+    "the last call has a valid reply": lambda lines: put(lines, 6, reply=VALID),
+    "a fallback on the last day": lambda lines: put(lines, 8, branch_used=1, fallback=adv.BOTH_FAILED),
+    "the input hash of the last retry": lambda lines: put(lines, 7, input_sha256=SAME),
+    "the branch that was chosen, said to be imposed": lambda lines: put(lines, 2, fallback=adv.BOTH_FAILED),
+    "the branch that was imposed, said to be chosen": lambda lines: put(lines, 5, fallback=None),
+}
+
+
+@pytest.mark.parametrize("name", LATE_FAILS)
+def test_what_is_wrong_on_the_last_day_is_found_although_no_row_shows_it(late, at_once, monkeypatch, name):
+    before = (late / "ledger.jsonl").read_bytes()
+    lines_changed(LATE_FAILS[name])(late, monkeypatch)
+    kept = hashes(late)
+    found = recover(late, at_once[1])
+    assert found["passed"] is False and found["failed"].startswith(recovery.ONE_RECORD)
+    assert [c for c, passed in found["checks"].items() if passed is False] == [recovery.ONE_RECORD]
+    assert found["checks"][recovery.INPUTS] is None  # it was found before anything was simulated again
+    after = (late / "ledger.jsonl").read_bytes()
+    assert hashes(late) == kept and after.startswith(before) and b'"attempt"' not in after[len(before):]
+    own = purse(late)
+    assert own.states == {"a": sp.LOST} and len(own.costs) == 5
+    own.close()
+
+
+# Refusals
+
+OVER = (1_000_000, 1)  # more tokens in than bytes, so the first attempt trips the ledger and the next is refused
+
+
+@pytest.mark.parametrize("answers, kinds", [
+    ((4,), ["call", "decision", "refused", "decision", "decision"]),
+    (("code_fence",), ["call", "refused", "decision", "decision", "decision"])])
+def test_a_run_with_a_refusal_is_recovered_and_its_days_without_a_call_are_fallbacks(
+        tmp_path, monkeypatch, answers, kinds):
+    parameters = run_until(tmp_path, None, PowerLoss(), no_plan, answers, OVER)
+    monkeypatch.setattr(mpc.Planner, "plan", no_plan)
+    found = records(tmp_path)
+    assert [r["record"] for r in found] == kinds and found[-1]["fallback"] == adv.NO_CALL
+    copies = {name: tmp_path / name for name in ("whole", "none", "why", "said", "branch")}
+    for folder in copies.values():
+        folder.mkdir()
+        for path in tmp_path.glob("*.jsonl"):
+            shutil.copy2(path, folder)
+    at = kinds.index("refused") + 1
+    lines_changed(lambda lines: lines.pop(at))(copies["none"], None)
+    lines_changed(lambda lines: put(lines, at, why="another reason"))(copies["why"], None)
+    lines_changed(lambda lines: put(lines, 5, fallback=adv.BOTH_FAILED))(copies["said"], None)
+    lines_changed(lambda lines: put(lines, 5, branch_used=2, fallback=None))(copies["branch"], None)
+    for name, folder in copies.items():
+        made = recover(folder, parameters)
+        assert made["passed"] is (name == "whole"), name
+        assert name == "whole" or made["failed"].startswith(recovery.ONE_RECORD)
+
+
+def made_up_day(day, *kinds, reply=None, **decided):
+    about = {"day": day, "step": 24 * day, "input_sha256": SAME, "reply": reply, "why": "made up"}
+    return [*({**about, "record": kind} for kind in kinds),
+            {**about, "record": "decision", "branch_used": 1, "fallback": adv.NO_CALL, **decided}]
+
+
+@pytest.mark.parametrize("later", [("call",), ("call", "retry"), ("refused",)])
+def test_nothing_follows_a_refusal_on_a_later_day(later):
+    """A ledger that refused once refuses for the rest of the run, so these can only be made up."""
+    first = made_up_day(1, "refused", fallback=adv.refused_because(False, "made up"))
+    recovery.check_the_attempts([*first, *made_up_day(2)], [])
+    attempts = [(2, kind == "retry") for kind in later if kind != "refused"]
+    with pytest.raises(recovery.CheckFailed, match="after a refusal"):
+        recovery.check_the_attempts([*first, *made_up_day(2, *later)], attempts)
+
+
+def test_the_attempts_of_an_earlier_run_with_the_same_number_are_not_this_runs(tmp_path, monkeypatch):
+    own = advisor(tmp_path, ("branch_0", 5))
+    own.begin(tmp_path / "earlier.jsonl")
+    own.decide(1, 0, b"{}" + b" " * 2000)
+    own.close()
+    own.purse.close()
+    parameters = run_until(tmp_path, None, PowerLoss(), no_plan)
+    monkeypatch.setattr(mpc.Planner, "plan", no_plan)
+    again = purse(tmp_path)
+    assert (again.runs["earlier"]["number"], again.runs["a"]["number"]) == (1, 1)
+    assert again.runs["earlier"]["made"] == [(1, False), (1, True)]
+    assert again.runs["a"]["made"] == [(r["day"], r["record"] == "retry") for r in records(tmp_path)
+                                       if r["record"] in ("call", "retry")] and len(again.runs["a"]["made"]) == 5
+    again.close()
+    assert recover(tmp_path, parameters)["passed"] is True
+
+
+def test_the_logged_flag_decides_nothing(left, gone):
+    """Every flag is turned round. The replies are looked at again, so nothing else changes."""
+    for number in (1, 3, 4, 6, 7):
+        change(left / "a.advisor.jsonl", number, lambda r: r.update(valid=not r["valid"]))
+    assert recover(left, gone[1])["passed"] is True
 
 
 # One that is refused, and says nothing about the run

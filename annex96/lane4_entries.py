@@ -28,13 +28,18 @@ of its own, written after what it is about, that says these things on lines of i
   - it is committed: the tree is clean
   - it has each of its lines once, with something on it. The attempts or the run it names are the ones in the ledger,
     and the cause is one of those listed
+  - for a trip only: the whole entry, from its heading up to the next dated entry, is in annex96/PREREG.md at PUBLISHED,
+    the last state of origin/main that this repository has recorded. Line ends do not count as a difference. If that
+    cannot be read, nothing is cleared. Only git on this machine is asked, and nothing is fetched. **The local record
+    can be out of date**: it says what origin/main was when this repository last pushed or fetched, and not what it is
 
 **What only a person can review**
 
   - whether what the entry says is true: that the finding explains the trip, that the crash was one, that nobody stopped
     the run by hand, that the fault was there and is corrected
   - whether the reason is good enough
-  - whether the commit with the entry has been pushed
+  - whether the commit with the entry has been pushed, for a run that is started again. For a trip, whether origin/main
+    is still what the local record says
 """
 
 from __future__ import annotations
@@ -42,6 +47,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -50,6 +56,8 @@ import harness
 from runner import Refused
 
 PREREG = Path(__file__).resolve().parent / "PREREG.md"
+REPO = PREREG.parents[1]
+PUBLISHED = "refs/remotes/origin/main"  # the local record of it
 HEADING = re.compile(r"### ((\d{4}-\d{2}-\d{2}): \S.*)")
 LINE = re.compile(r"- \*\*([^*:]+):\*\*(.*)")
 ATTEMPTS, FINDING, REASON = "Tripped attempts", "Finding", "Reason to go on"
@@ -70,6 +78,33 @@ class Entry:
 def prereg() -> bytes:
     """The file with LF line ends, whatever the checkout did to it."""
     return PREREG.read_bytes().replace(b"\r\n", b"\n")
+
+
+def published() -> bytes:
+    """The file at PUBLISHED, as git has it here. No protocol is allowed, so git cannot fetch what is missing."""
+    return subprocess.run(
+        ["git", "-C", str(REPO), "-c", "protocol.allow=never", "--no-replace-objects", "cat-file", "blob",
+         f"{PUBLISHED}:annex96/PREREG.md"], capture_output=True, check=True, timeout=60).stdout
+
+
+def whole_entry(text: bytes, heading: str) -> str | None:
+    """Everything from this heading up to the next dated one, or None if it is not there exactly once. The empty lines
+    before the next one are not part of it."""
+    lines = text.decode("utf-8").replace("\r\n", "\n").split("\n")
+    dated = [n for n, line in enumerate(lines) if HEADING.fullmatch(line)] + [len(lines)]
+    found = [(n, after) for n, after in zip(dated, dated[1:]) if lines[n] == f"### {heading}"]
+    return "\n".join(lines[slice(*found[0])]).rstrip("\n") if len(found) == 1 else None
+
+
+def need_published(heading: str) -> None:
+    """Refused unless the whole entry is in the local record of origin/main."""
+    try:
+        there = whole_entry(published(), heading)
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        raise Refused(f"PREREG.md at {PUBLISHED} cannot be read here, so the entry is not shown to be in it") from None
+    if there is None or there != whole_entry(prereg(), heading):
+        raise Refused(f"the entry is not in PREREG.md at {PUBLISHED} with the same heading and text. That is the local "
+                      "record of origin/main, and it can be out of date")
 
 
 def as_it_is_now() -> dict:
@@ -123,6 +158,7 @@ def for_a_trip(heading: str, since: Mapping, day: str, attempts: Sequence[int]) 
             int(n) for n in entry.said[ATTEMPTS].split(", ")] != list(attempts):
         raise Refused(f"the entry does not name exactly the attempts that tripped the ledger: "
                       f"{', '.join(map(str, attempts))}")
+    need_published(heading)
     return entry
 
 

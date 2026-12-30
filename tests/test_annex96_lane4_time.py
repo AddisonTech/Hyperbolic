@@ -97,8 +97,9 @@ def test_a_reply_that_arrived_in_time_counts_even_if_it_is_handled_after_the_lim
     assert other.got == [(ASK, 1)]  # nothing was given up
 
 
-def test_a_reply_that_arrived_in_time_and_is_seen_only_after_the_timeout_was_declared_counts(monkeypatch):
-    """The reading thread stamped it, and was held up before it could hand it on."""
+def seen_late(monkeypatch, then):
+    """A reply that the reading thread stamped in time, and was held up with until GIVE_UP was sent. `then` is what the
+    other end does after the run has it."""
     other = Other()
     put, held = other.run.arrived.put, []
 
@@ -115,10 +116,106 @@ def test_a_reply_that_arrived_in_time_and_is_seen_only_after_the_timeout_was_dec
         monkeypatch.setattr(other.run.arrived, "put", put)
         for item in held:
             put(item)
+        while not other.run.arrived.empty():
+            time.sleep(0.01)
+        then(other)
 
     threading.Thread(target=later, daemon=True).start()
     other.say(REPLY, 1, b"in time")
+    return other
+
+
+def test_a_reply_that_arrived_in_time_and_is_seen_only_after_the_timeout_was_declared_counts(monkeypatch):
+    """Once the launcher has confirmed that the caller is gone, and not before. Nothing is left over for the next."""
+    waited = []
+
+    def confirm(other):
+        waited.append(other.run.attempts)  # the run has the reply, and is still in its first attempt
+        other.say(GONE, 1)
+
+    other = seen_late(monkeypatch, confirm)
     assert other.run.attempt(b"1", 1.0).content == b"in time"
+    assert waited == [1] and other.got == [(ASK, 1), (GIVE_UP, 1)] and other.run.arrived.empty()
+    other.script = lambda other, m: other.say(REPLY, m.attempt, b"the next one") if m.kind == ASK else None
+    assert other.run.attempt(b"2", ENOUGH).content == b"the next one"
+
+
+@pytest.mark.parametrize("then, why", [
+    (lambda other: other.say(NOT_GONE, 1), "cannot show that its caller is gone"),
+    (lambda other: other.say(GONE, 2), "no confirmation"), (lambda other: None, "no confirmation")])
+def test_a_reply_that_is_seen_after_the_timeout_does_not_count_without_the_confirmation(monkeypatch, then, why):
+    monkeypatch.setattr(pipes, "CONFIRMATION", 3)
+    other = seen_late(monkeypatch, then)
+    cannot(other.run, why, 1.0)
+    assert other.got[-1] == (GIVE_UP, 1)
+
+
+NOW, LIMIT = 1000.0, 999.0  # the made up times at which the timeout is declared, and at which it was reached
+LAST = NOW + 10  # and until which the confirmation has to be there
+AFTER = 1e-9
+IN_TIME, NEXT = Message(REPLY, 7, 0, b"in time"), Message(GONE, 7)
+
+
+def given_up(monkeypatch, *arrived):
+    """What the run makes of these messages, each with its stamp, after a timeout in its attempt 7. The clock stands
+    still, so only the stamps decide. Also the times until which it waited for each of them."""
+    run, waited, arrived = Other().run, [], list(arrived)
+    run.attempts = 7
+
+    def next_(until):
+        waited.append(until)
+        return arrived.pop(0) if arrived else None
+
+    monkeypatch.setattr(pipes, "clock", lambda: NOW)
+    monkeypatch.setattr(run, "next", next_)
+    try:
+        return run.give_up(LIMIT), waited
+    except CannotGoOn as error:
+        return str(error), waited
+
+
+def test_the_confirmation_counts_until_its_last_moment_and_a_reply_until_the_limit(monkeypatch):
+    assert pipes.CONFIRMATION == 10
+    assert given_up(monkeypatch, (LIMIT, IN_TIME), (LAST, NEXT)) == (IN_TIME, [LAST] * 2)
+    assert given_up(monkeypatch, (LIMIT + AFTER, IN_TIME), (LAST, NEXT)) == (None, [LAST] * 2)
+    assert given_up(monkeypatch, (LAST, NEXT)) == (None, [LAST])
+
+
+def test_a_confirmation_a_moment_late_stops_the_run_although_the_reply_was_in_time(monkeypatch):
+    for held in ([], [(LIMIT, IN_TIME)]):
+        said, waited = given_up(monkeypatch, *held, (LAST + AFTER, NEXT))
+        assert "no confirmation within 10 seconds" in said and set(waited) == {LAST}
+
+
+def test_finding_the_reply_does_not_start_the_clock_again(monkeypatch):
+    """The time until which the run waits is the same before and after it, whatever else comes."""
+    ticks = iter(range(1000, 2000))
+    messages = [(LIMIT, IN_TIME), (NOW, Message(GONE, 6)), (NOW, Message(REPLY, 6)), (NOW, Message(NOT_GONE, 6))]
+    run, waited = Other().run, []
+    run.attempts = 7
+    monkeypatch.setattr(pipes, "clock", lambda: float(next(ticks)))
+    monkeypatch.setattr(run, "next", lambda until: waited.append(until) or (messages.pop(0) if messages else None))
+    with pytest.raises(CannotGoOn, match="no confirmation"):
+        run.give_up(LIMIT)
+    assert waited == [LAST] * 5
+
+
+@pytest.mark.parametrize("held", [[], [(LIMIT, IN_TIME)], [(LIMIT + AFTER, IN_TIME)]])
+def test_only_the_confirmation_of_the_same_attempt_ends_the_wait(monkeypatch, held):
+    said, _ = given_up(monkeypatch, *held, (NOW, Message(GONE, 6)))
+    assert "no confirmation" in said
+    said, _ = given_up(monkeypatch, *held, (NOW, Message(NOT_GONE, 7)), (NOW, NEXT))
+    assert "cannot show that its caller is gone" in said
+    said, _ = given_up(monkeypatch, *held, (NOW, None), (NOW, NEXT))
+    assert "went before it confirmed" in said
+    found, _ = given_up(monkeypatch, *held, (NOW, Message(NOT_GONE, 6)), (NOW, NEXT))
+    assert found == (IN_TIME if held == [(LIMIT, IN_TIME)] else None)
+
+
+def test_that_a_caller_could_not_be_started_is_held_in_the_same_way(monkeypatch):
+    message = Message(pipes.NO_START, 7, 0, b"OSError")
+    assert given_up(monkeypatch, (LIMIT, message), (NOW, NEXT))[0] == message
+    assert "no confirmation" in given_up(monkeypatch, (LIMIT, message))[0]
 
 
 def test_a_reply_a_moment_after_the_limit_does_not_count():

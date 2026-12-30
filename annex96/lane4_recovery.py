@@ -12,9 +12,20 @@ included. It starts no caller, has no launcher and asks nobody.
     prompt hash     the ledger, both logs and every record name the prompt that the code has under this number
     code version    the ledger and both logs name the commit and the clean tree that this is
     identity        the ledger, both logs and every record are of this run, with its settings
-    one record      there is exactly one decision for every scheduled day, in order, with a branch that can be used
+    one record      there is exactly one decision for every scheduled day, in order, with a branch that can be used, and
+                    the attempts account for it, through the last day. See below
     input blocks    every input block built again has the logged hash
     surviving rows  every whole row that is left of the original hourly log is the recovered row, byte for byte
+
+**What accounts for a decision**, with every recorded reply checked again by check_reply(), whatever the log says of it:
+
+  - the calls and retries in the advisor's log are the run's attempts in the ledger, one for one and in order, by day
+    and by whether each was a call or a retry. A refusal is in the log only
+  - each attempt has the day, the step and the input hash of its day's decision
+  - a day goes as decide() goes: a call, a retry only after a call without a valid reply, and nothing more after a
+    refusal, on that day or any later one
+  - without a fallback the day's last attempt has a valid reply, and the decision has its branch. With one, no attempt
+    of the day has a valid reply, the decision has branch 1, and the reason it gives is the one its day shows
 
 A last line that breaks off is no row. It stays where it is, and the record says how long it is and what its hash is.
 
@@ -39,9 +50,9 @@ from typing import Mapping, Sequence
 import harness
 import lane4_prompts
 from lane4 import Lane4, code_sha256, decision_days, refuse_the_key
-from lane4_advisor import (CALL, DECISION, FALLBACK, FIELDS, INVALID, LANE, NO_REPLY, NOT_MADE, PLACEHOLDER, RETRY,
-                           STAND_IN_RUN, TIME_LIMIT, TIMED_OUT, Model, Prompt, StandIn, advisor_log, described,
-                           evidence, file_sha256)
+from lane4_advisor import (BOTH_FAILED, CALL, DECISION, FALLBACK, FIELDS, INVALID, LANE, NO_CALL, NO_REPLY, NOT_MADE,
+                           PLACEHOLDER, RETRY, STAND_IN_RUN, TIME_LIMIT, TIMED_OUT, InvalidReply, Model, Prompt,
+                           StandIn, advisor_log, check_reply, described, evidence, file_sha256, refused_because)
 from lane4_input import BRANCHES, digest
 from lane4_settings import OUTPUT_LIMIT_REACHED
 from lane4_spending import BETWEEN, Purse
@@ -79,6 +90,56 @@ def decoded(lines: Sequence[bytes], check: str, what: str) -> list[dict]:
 
 def as_json(value):
     return json.loads(json.dumps(value))
+
+
+def branch_of(record: Mapping) -> int | None:
+    """The branch of an attempt's recorded reply, checked again, or None if it is not a valid one."""
+    try:
+        return check_reply(record["reply"])[0] if isinstance(record["reply"], str) else None
+    except InvalidReply:
+        return None
+
+
+def what_a_day_shows(before: Sequence[Mapping], refused: bool) -> tuple[int, str | None]:
+    """The branch and the reason for a fallback that a day's decision has to have, from the records before it.
+    `refused`: an attempt was refused on an earlier day."""
+    kinds, made = [r["record"] for r in before], [r for r in before if r["record"] != NOT_MADE]
+    branches = [branch_of(r) for r in made]
+    need(not (refused and before), ONE_RECORD, "there is an attempt after a refusal")
+    need(kinds in ([], [CALL], [CALL, RETRY], [NOT_MADE], [CALL, NOT_MADE]) and (kinds or refused), ONE_RECORD,
+         "a day has other records than a call, a retry and a refusal can leave")
+    need(len(kinds) < 2 or branches[0] is None, ONE_RECORD, "something follows a call that has a valid reply")
+    if refused:
+        return FALLBACK, NO_CALL
+    if kinds[-1] == NOT_MADE:
+        return FALLBACK, refused_because(len(kinds) == 2, before[-1]["why"])
+    if branches[-1] is not None:
+        return branches[-1], None
+    need(kinds == [CALL, RETRY], ONE_RECORD, "a call without a valid reply has no retry and no refusal after it")
+    return FALLBACK, BOTH_FAILED
+
+
+def check_the_attempts(records: Sequence[Mapping], in_the_ledger: Sequence[tuple]) -> None:
+    """Whether the attempts in the log are the ledger's, and account for every decision. See the top."""
+    need(all(type(r[name]) is int for r in records for name in ("day", "step")), ONE_RECORD,
+         "a record's day or step is not a whole number")
+    made = [(r["day"], r["record"] == RETRY) for r in records if r["record"] in (CALL, RETRY)]
+    need(made == list(in_the_ledger), ONE_RECORD, "the attempts in the log are not the run's attempts in the ledger")
+    before, refused = [], False
+    for record in records:
+        if record["record"] != DECISION:
+            before.append(record)
+            continue
+        day = f"day {record['day']}: "
+        need(all(r["day"] == record["day"] for r in before), ONE_RECORD,
+             day + "a record before its decision is of another day")
+        need(all((r["step"], r["input_sha256"]) == (record["step"], record["input_sha256"]) for r in before
+                 if r["record"] != NOT_MADE), ONE_RECORD, day + "an attempt has another step or input hash")
+        branch, fallback = what_a_day_shows(before, refused)
+        need(record["fallback"] == fallback, ONE_RECORD, day + "the attempts do not show this reason for a fallback")
+        need(record["branch_used"] == branch, ONE_RECORD, day + "the decision has another branch than its attempts")
+        refused, before = refused or any(r["record"] == NOT_MADE for r in before), []
+    need(not before, ONE_RECORD, "there is a record after the last decision")
 
 
 def counts_of(records: Sequence[Mapping]) -> dict:
@@ -177,6 +238,7 @@ class Original:
         need(all(type(r["branch_used"]) is int and 1 <= r["branch_used"] <= len(BRANCHES)
                  and (r["fallback"] is None or r["branch_used"] == FALLBACK) for r in advisor.decisions), ONE_RECORD,
              "a decision has no branch that can be used")
+        check_the_attempts(self.records, self.known["made"])
         advisor.reported = {
             "recovered_from": self.name, "advisor_log": advisor_log(self.path).name,
             "advisor_log_sha256": self.files[advisor_log(self.path).name]["sha256"], **counts_of(self.records),

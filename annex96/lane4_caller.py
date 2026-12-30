@@ -18,7 +18,9 @@ The last three are observations and change no rule. What the word says:
     one of the provider's eleven   the provider's own error type
     no_response_timeout            no connection or no response within PATIENCE
     tls_failed                     the certificate or the encryption was refused
-    connection_failed              any other way in which no response came
+    connection_failed              any other way in which no response came. Before Python 3.10 that includes the
+                                   system's own timeout, TimeoutError. From 3.10 on that is the same kind of error as
+                                   the HTTP package's timeout, and is reported as no_response_timeout
     unreadable_response            there was a response, and it breaks off or is no answer and no error in JSON
     other                          everything else. An error type that is not one of the eleven is this, even if it is
                                    spelled like one of the caller's own words

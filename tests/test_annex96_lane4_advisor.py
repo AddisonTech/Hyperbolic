@@ -184,13 +184,26 @@ def test_the_callers_file_is_the_only_one_of_lane_4s_with_a_way_to_a_network():
 
 def test_nothing_the_run_loads_can_start_a_process_or_look_into_the_environment_for_a_caller():
     """The run gets to a caller only through the launcher. lane4.py looks at the names in the environment, to refuse
-    the key."""
+    the key. lane4_entries.py asks git for one file, for the command that clears a trip."""
     for name in set(FILES) - {CALLER, "lane4_launcher.py", "lane4_stand_in.py"}:
         text = (ROOT / "annex96" / name).read_text(encoding="utf-8")
-        assert not imports(text) & {"subprocess", "ctypes", "_winapi", "lane4_launcher", "lane4_caller"}, name
+        ways = {"subprocess"} if name == "lane4_entries.py" else set()
+        assert imports(text) & {"subprocess", "ctypes", "_winapi", "lane4_launcher", "lane4_caller"} == ways, name
         used = {n.attr for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Attribute)}
         assert not used & {"system", "popen", "startfile", "spawnl", "spawnv", "execv", "putenv", "getenv"}, name
         assert ("environ" in used) == (name == "lane4.py"), name
+
+
+def test_the_one_process_that_the_entries_start_is_git_and_it_only_reads_one_file():
+    text = (ROOT / "annex96" / "lane4_entries.py").read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    uses = {n.attr for n in ast.walk(tree)
+            if isinstance(n, ast.Attribute) and getattr(n.value, "id", "") == "subprocess"}
+    started = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "run"]
+    assert uses == {"run", "SubprocessError"} and len(started) == 1
+    words = " ".join(ast.get_source_segment(text, started[0].args[0]).split())
+    assert words == ('["git", "-C", str(REPO), "-c", "protocol.allow=never", "--no-replace-objects", "cat-file", "blob", '
+                     'f"{PUBLISHED}:annex96/PREREG.md"]')
 
 
 def test_a_caller_that_does_not_start_or_returns_something_else_has_no_reply(tmp_path):

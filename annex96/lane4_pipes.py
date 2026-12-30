@@ -17,8 +17,9 @@ reads stamps a message once its last byte is here, before it is queued. The stam
 and not the moment somebody looks at it.
 
 **On a timeout** the run has CONFIRMATION seconds from declaring it, the sending of GIVE_UP included, to receive GONE
-for that same attempt. Only then may another attempt be made. If the request cannot be written within the limit, if no
-GONE comes or if NOT_GONE does, attempt() raises CannotGoOn, and so does every later one.
+for that same attempt. Only then may another attempt be made. A reply that was stamped in time and is found only now is
+held until then, and finding it gives no more time. If the request cannot be written within the limit, if no GONE comes
+or if NOT_GONE does, attempt() raises CannotGoOn, and so does every later one.
 
 This file starts no process and reads no environment. The run's side is Launcher. The other side is lane4_launcher.py.
 """
@@ -165,8 +166,9 @@ class Launcher:
                     return None
 
     def attempt(self, sent: bytes, limit: float) -> Message | None:
-        """One attempt: a REPLY or a NO_START that arrived within the limit, or None if none did and the caller is
-        confirmed to be gone. CannotGoOn if no further attempt may be made."""
+        """One attempt: a REPLY or a NO_START that arrived within the limit, or None if none did. Once GIVE_UP is being
+        sent either is returned only if the caller is confirmed to be gone. CannotGoOn if no further attempt may be
+        made."""
         if self.why_not:
             raise CannotGoOn(self.why_not)
         self.check()
@@ -192,8 +194,9 @@ class Launcher:
         return message.attempt == self.attempts and message.kind in (REPLY, NO_START) and came <= end
 
     def give_up(self, end: float) -> Message | None:
-        """The limit has passed. An answer that arrived within it and is only seen now still counts."""
-        until = clock() + CONFIRMATION
+        """The limit has passed. Whatever else arrives, the run waits for GONE for this attempt until CONFIRMATION
+        seconds after now. An answer that arrived within the limit and is only seen now is held, and returned then."""
+        until, held = clock() + CONFIRMATION, None
         self.send(Message(GIVE_UP, self.attempts))
         while True:
             found = self.next(until)
@@ -204,13 +207,13 @@ class Launcher:
                 self.gone = True
                 self.stop("the launcher went before it confirmed that the caller is gone")
             if self.answers(message, came, end):
-                return message
+                held = message
             if message.attempt != self.attempts:
                 continue
             if message.kind == NOT_GONE:
                 self.stop("the launcher cannot show that its caller is gone")
             if message.kind == GONE and came <= until:
-                return None
+                return held
 
     def close(self) -> None:
         """No more attempts. The launcher sees it and closes its own end, and only then can this one be closed. A pipe

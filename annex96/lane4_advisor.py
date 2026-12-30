@@ -52,6 +52,8 @@ LONGEST_REASON = 200
 FALLBACK = 1  # the branch with lane 3's frozen setting
 JSON_SPACE = " \t\r\n"
 CALL, RETRY, NOT_MADE, DECISION = "call", "retry", "refused", "decision"
+BOTH_FAILED = "the call and its retry both failed"  # the grounds for a fallback, with refused_because()
+NO_CALL = "no call was made: an attempt was refused earlier in this run"
 TIMED_OUT, NO_REPLY, INVALID = "timed out", "no reply", "invalid"
 OBSERVED = ("stop_reason", "http_status", "failure")
 FIELDS = ("record", "run", "run_kind", "run_number", "day", "step", "prompt", "prompt_sha256", "input_block",
@@ -66,6 +68,10 @@ class ModelNotReached(RuntimeError):
 
 class CompletionFailed(RuntimeError):
     """The second mark is not written. The text says what is not as it was."""
+
+
+def refused_because(retry: bool, why: str) -> str:
+    return f"the {'retry' if retry else 'call'} was refused: {why}"
 
 
 class InvalidReply(ValueError):
@@ -285,14 +291,14 @@ class Advisor:
         came_back_with_nothing = 0
         if self.stopped:
             count["decisions_without_a_call"] += 1
-            fallback = "no call was made: an attempt was refused earlier in this run"
+            fallback = NO_CALL
         for retry in () if self.stopped else (False, True):
             check = self.purse.propose(retry, size)
             if not check.fits:
                 self.stopped = True
                 count["refused_attempts"] += 1
                 count["decisions_without_a_call"] += not retry
-                fallback = f"the {'retry' if retry else 'call'} was refused: {check.why}"
+                fallback = refused_because(retry, check.why)
                 self.record(NOT_MADE, check.reserve, why=check.why, **about)
                 break
             branch, reason, nothing_came = self.attempt(day, retry, about, size)
@@ -300,7 +306,7 @@ class Advisor:
             if branch is not None:
                 break
         else:
-            fallback = fallback or "the call and its retry both failed"
+            fallback = fallback or BOTH_FAILED
         if self.kind == "development" and count["scheduled_decisions"] == 1 and came_back_with_nothing == 2:
             raise ModelNotReached("the first call and its retry both came back with no reply and no usage report")
         count["fallbacks"] += fallback is not None

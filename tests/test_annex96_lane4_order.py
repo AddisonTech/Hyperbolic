@@ -3,6 +3,7 @@ mark, the order of development and the selected prompt. The paid ledger's rules 
 folders, with a made up PREREG.md beside them. The real one of either is never opened here."""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,7 +20,8 @@ import lane4_settings as settings  # noqa: E402
 import lane4_size  # noqa: E402
 import lane4_spending as sp  # noqa: E402
 import run_lane4 as tool  # noqa: E402
-from annex96_lane4_fakes import Record, paid_purse, patch_the_harness, purse, write_prompts  # noqa: E402
+from annex96_lane4_fakes import (  # noqa: E402
+    READ_WITH_GIT, Record, paid_purse, patch_the_harness, purse, write_prompts)
 from runner import Refused  # noqa: E402
 
 A, B = "a" * 64, "b" * 64  # made up hashes
@@ -192,6 +194,288 @@ def test_a_trip_without_a_date_in_the_ledger_cannot_be_cleared(record):
     assert own.tripped == [1]
     with pytest.raises(Refused, match="does not say when it tripped"):
         own.clear(record.trip())
+
+
+# The same entry in the local record of origin/main
+
+def refused_and_nothing_changed(own, heading, why):
+    before = own.path.read_bytes()
+    with pytest.raises(Refused, match=why):
+        own.clear(heading)
+    assert own.path.read_bytes() == before and own.tripped == [1]
+
+
+def replaced(old, new):
+    def how(text):
+        assert text.count(old) == 1
+        return text.replace(old, new)
+    return how
+
+
+ENTRY = b"### 2027-01-05: The trip was reviewed"
+NOT_THE_SAME = {  # what origin/main has, from what the file here has
+    "nothing of it": lambda text: text[:text.index(ENTRY)],
+    "its heading alone": lambda text: text[:text.index(ENTRY) + len(ENTRY)] + b"\n",
+    "its heading with another text": replaced(b"**Finding:** made up", b"**Finding:** made up otherwise"),
+    "its text under another heading": replaced(ENTRY, ENTRY + b" twice"),
+    "only the first part of it": lambda text: text[:text.rindex(b"- **Reason to go on")],
+    "more text at its end": lambda text: text + b"One more line.\n",
+    "more text after an empty line": lambda text: text + b"\nOne more paragraph.\n",
+    "more text under a smaller heading": lambda text: text + b"\n#### More\n\nmade up\n",
+    "a line less": replaced(b"- **Finding:** made up\n", b""),
+    "one more space": replaced(b"**Finding:** made up", b"**Finding:** made up "),
+    "all of it as a quotation": lambda text: text[:text.index(ENTRY)] + b"> " + text[text.index(ENTRY):],
+    "the entry twice": lambda text: text + b"\n" + text[text.index(ENTRY):],
+    "something that is not text": lambda text: text + b"\xff\n",
+}
+
+
+@pytest.mark.parametrize("name", NOT_THE_SAME)
+def test_an_entry_that_is_not_whole_and_the_same_in_origin_main_clears_nothing(record, name):
+    own, heading = trip(), record.trip()
+    record.pushed = NOT_THE_SAME[name](record.path.read_bytes())
+    assert record.pushed != record.path.read_bytes()
+    refused_and_nothing_changed(own, heading, "refs/remotes/origin/main")
+    record.pushed = record.path.read_bytes()
+    assert own.clear(heading) == [1]
+
+
+@pytest.mark.parametrize("more", [b"One more line.\n", b"\nOne more paragraph.\n", b"\n#### More\n\nmade up\n",
+                                  b"\n### More\n\nmade up\n"])
+def test_an_entry_here_that_begins_with_the_published_one_and_goes_on_clears_nothing(record, more):
+    own, heading = trip(), record.trip()
+    record.pushed = record.path.read_bytes()
+    record.path.write_bytes(record.pushed + more)
+    refused_and_nothing_changed(own, heading, "not in PREREG.md at refs/remotes/origin/main")
+
+
+@pytest.mark.parametrize("here, there", [(b"\n", b"\r\n"), (b"\r\n", b"\n"), (b"\r\n", b"\r\n")])
+def test_line_ends_alone_make_no_difference_to_what_is_published(record, here, there):
+    own, heading = trip(), record.trip()
+    text = record.path.read_bytes()
+    record.pushed = text.replace(b"\n", there)
+    record.path.write_bytes(text.replace(b"\n", here))
+    assert own.clear(heading) == [1]
+
+
+def test_later_entries_make_no_difference_to_the_one_that_is_published(record):
+    own, heading = trip(), record.trip()
+    record.pushed = record.path.read_bytes()
+    record.add("2027-01-05: Something that is not pushed yet", Note="made up")
+    assert own.clear(heading) == [1]
+
+
+@pytest.mark.parametrize("error", [subprocess.CalledProcessError(128, "git"), subprocess.TimeoutExpired("git", 60),
+                                   FileNotFoundError("git")])
+def test_if_the_record_of_origin_main_cannot_be_read_the_trip_stands(record, monkeypatch, error):
+    own, heading = trip(), record.trip()
+    monkeypatch.setattr(entries, "published", lambda: (_ for _ in ()).throw(error))
+    refused_and_nothing_changed(own, heading, "cannot be read here")
+
+
+def test_the_local_record_is_read_with_git_from_a_repository_of_the_tests_own(record, monkeypatch, tmp_path):
+    """With real commits. There is no remote, so nothing could be fetched: the reference is set by hand."""
+    repo = tmp_path / "repo"
+    path = repo / "annex96" / "PREREG.md"
+    path.parent.mkdir(parents=True)
+
+    def git(*words):
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=made up", "-c", "user.email=x@example.invalid",
+                               "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *words],
+                              stdin=subprocess.DEVNULL, capture_output=True, check=True, text=True).stdout.strip()
+
+    def commit():
+        git("add", "annex96/PREREG.md")
+        git("commit", "-q", "-m", "made up")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    path.write_bytes(record.path.read_bytes())
+    for name, value in (("PREREG", path), ("REPO", repo), ("published", READ_WITH_GIT)):
+        monkeypatch.setattr(entries, name, value)
+    record.path = path
+    first = commit()
+    own, heading = trip(), record.trip()
+    second = commit()
+    refused_and_nothing_changed(own, heading, "cannot be read here")  # there is no such reference
+    git("update-ref", "refs/remotes/origin/main", first)
+    refused_and_nothing_changed(own, heading, "not in PREREG.md at refs/remotes/origin/main")  # committed, not pushed
+    git("update-ref", "refs/heads/origin/main", second)  # a branch here with a name like it is not looked at
+    refused_and_nothing_changed(own, heading, "not in PREREG.md at refs/remotes/origin/main")
+    git("update-ref", "refs/remotes/origin/main", git("commit-tree", git("mktree"), "-m", "no such file in it"))
+    refused_and_nothing_changed(own, heading, "cannot be read here")
+    git("update-ref", "refs/remotes/origin/main", second)
+    assert git("remote") == "" and own.clear(heading) == [1]
+
+
+def test_an_entry_that_allows_a_restart_does_not_have_to_be_published(record, monkeypatch):
+    own = cut("development", "error: OSError")
+    monkeypatch.setattr(entries, "published", lambda: pytest.fail("it was looked at"))
+    assert own.allow_restart("cut", record.crash("cut"), FILES) == "loss of power"
+    begin(own, "development", 1, "second")
+
+
+# The first measurement run
+
+PAIR = {"prompt": 3, "prompt_sha256": "3" * 64}  # made up
+OTHER_PAIRS = [{**PAIR, "prompt": 4}, {**PAIR, "prompt_sha256": "4" * 64}, {"prompt": 4, "prompt_sha256": "4" * 64}]
+CLOSED = "no development run begins and none is started again"
+ENDINGS = {  # what became of the first measurement run
+    "it goes on": lambda own: None,
+    "cut off before any attempt": lambda own: own.interrupted("error: OSError", FILES),
+    "cut off after two attempts": lambda own: (attempts(own), own.interrupted(sp.TIME, FILES)),
+    "stopped by hand": lambda own: own.interrupted(sp.BY_HAND, FILES),
+    "complete": finish,
+}
+
+
+def measured(kind="january", ending="cut off before any attempt", rounds=(1, 2, 3, 4, 5)):
+    own = paid_purse()
+    round_of(own, *rounds)
+    begin(own, kind, 1, "m1", **PAIR)
+    ENDINGS[ending](own)
+    return own
+
+
+def refused(own, why, *run, **changes):
+    before = own.path.read_bytes()
+    with pytest.raises(Refused, match=why):
+        begin(own, *run, **changes)
+    assert own.path.read_bytes() == before and own.run is None and run[2] not in own.states
+
+
+def with_a_line(own, **line):
+    own.close()
+    with open(own.path, "a", encoding="ascii") as file:
+        file.write(json.dumps({"event": "run_started", "restarts": None, "date": "2027-01-05", **line}) + "\n")
+
+
+@pytest.mark.parametrize("kind", sp.MEASUREMENTS)
+@pytest.mark.parametrize("ending", [name for name in ENDINGS if name != "it goes on"])
+def test_the_first_measurement_run_closes_development_and_fixes_the_pair(record, kind, ending):
+    """Whatever became of it, in the ledger as it is open and in the one that is read again."""
+    own = measured(kind, ending)
+    for _ in range(2):
+        assert own.selected == (3, "3" * 64)
+        refused(own, CLOSED, "development", 6, "d6")
+        for other in OTHER_PAIRS:
+            for run in (("january", 2, "m2"), ("february", 2, "m2")):
+                refused(own, "the first measurement run had prompt 3", *run, **other)
+        own = again(own)
+    begin(own, "february" if kind == "january" else "january", 2, "m2", **PAIR)
+    own = again(own)
+    refused(own, "the first measurement run had prompt 3", "january", 3, "m3", **OTHER_PAIRS[1])
+    begin(own, "january", 3, "m3", **PAIR)
+
+
+def test_a_measurement_run_that_left_no_word_at_all_closes_development_too(record):
+    own = again(measured(ending="it goes on"))  # the process is gone right after the start
+    refused(own, CLOSED, "development", 6, "d6")
+    refused(own, "the first measurement run had prompt 3", "january", 2, "m2", **OTHER_PAIRS[0])
+
+
+@pytest.mark.parametrize("allowed_before", [True, False])
+def test_no_development_run_is_started_again_after_the_first_measurement_run(record, allowed_before):
+    own = paid_purse()
+    round_of(own, 1, 2, 3, 4, 5)
+    begin(own, "development", 6, "d6")
+    own.interrupted("error: OSError", FILES)
+    heading = record.crash("d6")
+    if allowed_before:
+        own.allow_restart("d6", heading, FILES)
+    begin(own, "january", 1, "m1", **PAIR)
+    own.interrupted("error: OSError", FILES)
+    for _ in range(2):
+        before = own.path.read_bytes()
+        with pytest.raises(Refused, match=CLOSED):
+            own.allow_restart("d6", heading, FILES)
+        assert own.path.read_bytes() == before
+        refused(own, CLOSED, "development", 6, "d6_again")
+        own = again(own)
+
+
+@pytest.mark.parametrize("other", OTHER_PAIRS)
+def test_a_measurement_run_that_is_started_again_has_the_same_pair(record, other):
+    own = measured()
+    own.allow_restart("m1", record.crash("m1"), FILES)
+    for _ in range(2):
+        refused(own, "the first measurement run had prompt 3", "january", 1, "m1_again", **other)
+        own = again(own)
+    begin(own, "january", 1, "m1_again", **PAIR)
+    finish(own)
+    assert again(own).states["m1_again"] == sp.COMPLETE
+
+
+def test_a_later_measurement_run_that_is_started_again_has_the_pair_too(record):
+    own = measured(ending="complete")
+    begin(own, "january", 2, "m2", **PAIR)
+    own.interrupted("error: OSError", FILES)
+    own.allow_restart("m2", record.crash("m2"), FILES)
+    for other in OTHER_PAIRS:
+        refused(own, "the first measurement run had prompt 3", "january", 2, "m2_again", **other)
+    begin(own, "january", 2, "m2_again", **PAIR)
+
+
+@pytest.mark.parametrize("ending", ["it goes on", "cut off before any attempt", "complete"])
+def test_a_ledger_with_a_development_run_after_a_measurement_run_cannot_be_read(ending):
+    own = measured(ending=ending)
+    with_a_line(own, run="d6", kind="development", number=6, about=about(6))
+    with pytest.raises(Refused, match=f"cannot be read: run d6: .*{CLOSED}"):
+        paid_purse()
+
+
+def test_a_ledger_with_a_development_run_that_was_started_again_after_a_measurement_run_cannot_be_read(record):
+    own = paid_purse()
+    round_of(own, 1, 2, 3, 4, 5)
+    begin(own, "development", 6, "d6")
+    own.interrupted("error: OSError", FILES)
+    own.allow_restart("d6", record.crash("d6"), FILES)
+    begin(own, "january", 1, "m1", **PAIR)
+    with_a_line(own, run="d6_again", kind="development", number=6, restarts="d6", about=about(6))
+    with pytest.raises(Refused, match=f"cannot be read: run d6_again: .*{CLOSED}"):
+        paid_purse()
+
+
+@pytest.mark.parametrize("kind", sp.MEASUREMENTS)
+@pytest.mark.parametrize("other", [*OTHER_PAIRS, {"prompt": None}, {"prompt_sha256": None}])
+def test_a_ledger_whose_measurement_runs_disagree_about_the_pair_cannot_be_read(kind, other):
+    own = measured()
+    with_a_line(own, run="m2", kind=kind, number=2, about=about(2, **{**PAIR, **other}))
+    with pytest.raises(Refused, match="cannot be read: run m2: the first measurement run had prompt 3"):
+        paid_purse()
+
+
+def test_the_same_ledger_with_the_same_pair_can_be_read():
+    own = measured()
+    with_a_line(own, run="m2", kind="february", number=2, about=about(2, **PAIR))
+    assert paid_purse().states["m2"] == sp.STARTED
+
+
+def test_the_pair_is_not_one_of_the_things_fixed_since_the_first_attempt_and_development_goes_through_the_prompts():
+    assert not {"prompt", "prompt_sha256"} & set(sp.FIXED)
+    own = paid_purse()
+    round_of(own, *range(1, 11))
+    assert [own.runs[f"d{n}"]["about"]["prompt"] for n in range(1, 11)] == [1, 2, 3, 4, 5] * 2
+    assert own.selected is None and again(own).selected is None
+
+
+def test_a_run_that_was_refused_is_not_the_first_measurement_run():
+    own = paid_purse()
+    round_of(own, 1, 2, 3, 4)
+    refused(own, "complete first round", "january", 1, "m1", **PAIR)
+    assert own.selected is None
+    round_of(own, 5, 6)
+
+
+def test_the_stand_ins_development_stays_outside(tmp_path):
+    own = purse(tmp_path)
+    own.begin("january", 1, "m1", PAIR)
+    own.interrupted("error: OSError", FILES)
+    for name in ("d1", "d1_again"):
+        own.begin("development", 1, name, {"prompt": 0})
+        own.interrupted("error: OSError", FILES)
+    own.close()
+    assert set(purse(tmp_path).states) == {"m1", "d1", "d1_again"}
 
 
 # Cut off before the first mark

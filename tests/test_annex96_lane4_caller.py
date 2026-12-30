@@ -250,6 +250,14 @@ PROVIDERS = {"invalid_request_error": 400, "authentication_error": 401, "billing
              "api_error": 500, "timeout_error": 504, "overloaded_error": 529}
 OWN = ("no_response_timeout", "connection_failed", "tls_failed", "unreadable_response", "other")
 POOL = urllib3.connection.HTTPSConnection("api.anthropic.com")
+
+
+def word_for_the_systems_timeout(of_the_sockets, of_the_system):
+    """The system's own timeout is a timeout for the HTTP package only if Python has one class for both, which it does
+    from 3.10 on. Which word it is depends on nothing else."""
+    return "no_response_timeout" if of_the_sockets is of_the_system else "connection_failed"
+
+
 FAILURES = {
     **{f"the provider says {word}": (lambda word=word, status=status: Wire(status, error_body(word)), status, word)
        for word, status in PROVIDERS.items()},
@@ -271,12 +279,22 @@ FAILURES = {
                               "no_response_timeout"),
     "no answer in time": (lambda: Wire(error=socket.timeout(MADE_UP_KEY), when="answer"), None, "no_response_timeout"),
     "the system gives the connection up": (lambda: Wire(error=TimeoutError(MADE_UP_KEY), when="answer"), None,
-                                           "connection_failed"),
+                                           word_for_the_systems_timeout(socket.timeout, TimeoutError)),
     "no such host": (lambda: Wire(error=urllib3.exceptions.NewConnectionError(POOL, MADE_UP_KEY)), None,
                      "connection_failed"),
     "a certificate that is refused": (lambda: Wire(error=ssl.SSLCertVerificationError(MADE_UP_KEY)), None, "tls_failed"),
     "an error of another kind": (lambda: Wire(error=RuntimeError(MADE_UP_KEY)), None, "other"),
 }
+
+
+def test_what_the_table_expects_for_the_systems_own_timeout_is_one_word_and_depends_on_python_alone():
+    class Another(OSError):
+        pass
+
+    assert word_for_the_systems_timeout(TimeoutError, TimeoutError) == "no_response_timeout"
+    assert word_for_the_systems_timeout(Another, TimeoutError) == "connection_failed"
+    assert (socket.timeout is TimeoutError) == (sys.version_info >= (3, 10))
+    assert "from 3.10 on" in " ".join(SOURCE.lower().split())
 
 
 @pytest.mark.parametrize("name", FAILURES)

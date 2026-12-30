@@ -43,6 +43,11 @@ stand in is a check, and can be made as often as one likes.
 **The order.** A paid development run needs every earlier one complete or recovered, so one that is lost, was stopped by
 hand or cannot be started again ends development. A paid measurement run needs the whole first round.
 
+**The first measurement run** closes paid development when it is started, whatever becomes of it: no development run
+begins after that and none is started again. It also fixes the selected prompt, by its number and the SHA-256 of its
+full text. Every later measurement run in either month has to have both, one that is started again included. A ledger
+that breaks either rule cannot be read.
+
 **The tripwire.** An attempt that is charged above the maximum, or reports more tokens in than the bytes that were
 sent, trips the ledger: no attempt is made in any run and no run begins, until clear() records which entry of
 PREREG.md reviewed it (lane4_entries.py). Clearing removes no charge and gets past no other check. The trip is not a
@@ -83,6 +88,7 @@ RECOVERED, LOST = "recovered without the model", "lost, its recovery failed"
 BY_HAND, TIME, NOT_REACHED, NOT_RECORDED = (  # why a run was cut off. Anything else is "error: " and its kind
     "stopped by hand", "stopped by the rules of the time limit", "stopped, the model was not reached",
     "not recorded by the run")
+CLOSED = "a measurement run has been started, so no development run begins and none is started again"
 FIXED = ("model", "inference", "time_limit_seconds", "input_limit_bytes", "all_prompts_sha256")  # by the first attempt
 ONE_MARK = "finished, under the one mark used before there were two"
 
@@ -92,6 +98,11 @@ def dollars(value) -> Fraction:
     if isinstance(value, bool) or not isinstance(value, (int, str, Decimal, Fraction)):
         raise TypeError("give an amount of money as a fraction, a decimal, a whole number or text")
     return Fraction(value)
+
+
+def selected(about: Mapping) -> tuple:
+    """The prompt of a run's configuration: its number and the SHA-256 of its full text."""
+    return about.get("prompt"), about.get("prompt_sha256")
 
 
 def tokens(usage) -> tuple[int, int] | None:
@@ -214,6 +225,7 @@ class Purse:
         self.latest: dict[tuple, str] = {}  # kind and number to the name of the last run that was started with them
         self.finished: dict[tuple, str] = {}  # kind and number of every run out of the reserve, to its name
         self.development_over, self.tripped, self.trip = False, [], {}
+        self.selected: tuple | None = None  # prompt number and hash of the first measurement run that was started
         text = self.path.read_bytes().decode("ascii") if self.path.exists() else ""
         self.empty = not text
         if self.empty:
@@ -243,6 +255,9 @@ class Purse:
                             self.states[earlier] == STARTED and self.runs[earlier]["allowed"]
                             and line["restarts"] == earlier):
                         raise ValueError(f"run {name} was started again without a permission")
+                    why_not = self.after_the_first_measurement(line["kind"], line.get("about") or {})
+                    if why_not:
+                        raise ValueError(f"run {name}: {why_not}")
                     self.started(name, line)
                 elif event in ("decisions_finished", "run_finished") and going_on:
                     self.finished[known["kind"], known["number"]] = name
@@ -263,6 +278,7 @@ class Purse:
                 elif event == "attempt" and going_on and not self.tripped and ticket == len(self.costs) + 1:
                     self.costs[ticket], self.open_attempts[ticket] = dollars(line["charged"]), line.get("bytes")
                     known["attempts"].append(ticket)
+                    known["made"].append((line["day"], line["retry"]))
                 elif event == "settled" and ticket in self.open_attempts:
                     self.costs[ticket] = dollars(line["charged"])
                     if self.trips(self.costs[ticket], line["tokens_in"], self.open_attempts.pop(ticket)):
@@ -343,8 +359,22 @@ class Purse:
         self.states[name], self.latest[line["kind"], line["number"]] = STARTED, name
         self.runs[name] = {
             "kind": line["kind"], "number": line["number"], "about": line.get("about") or {}, "day": line.get("date"),
-            "since": {n: line.get(n) for n in ("prereg_bytes", "prereg_sha256")}, "attempts": [], "cut": None,
-            "allowed": None, "recoveries": []}
+            "since": {n: line.get(n) for n in ("prereg_bytes", "prereg_sha256")}, "attempts": [],
+            "made": [],  # the day of every attempt, and whether it was a retry
+            "cut": None, "allowed": None, "recoveries": []}
+        if line["kind"] in MEASUREMENTS and self.selected is None:
+            self.selected = selected(line.get("about") or {})
+
+    def after_the_first_measurement(self, kind: str, about: Mapping) -> str | None:
+        """Why the first measurement run that was started rules this run out, or None. See the top."""
+        if kind not in MEASUREMENTS:
+            if self.selected is not None and self.registered(kind):
+                return CLOSED
+            return None
+        if self.selected is not None and selected(about) != self.selected:
+            return (f"the first measurement run had prompt {self.selected[0]}, and every later one has the same number "
+                    "and the same SHA-256 of its text")
+        return None
 
     def settled(self, number: int) -> bool:
         """Whether a development run is complete or recovered."""
@@ -401,6 +431,9 @@ class Purse:
             if (kind, number) in self.finished:
                 state = self.states[self.finished[kind, number]]
                 raise Refused(f"{kind} run {number} has been made, and is not started again. Its state: {state}")
+        why_not = self.after_the_first_measurement(kind, about)
+        if why_not:
+            raise Refused(why_not)
         restarts = self.may_be_started_again(kind, number, about)
         if not self.stand_in:
             self.check_the_order(kind, number)
@@ -443,6 +476,7 @@ class Purse:
         self.costs[ticket] = self.maximum
         self.open_attempts[ticket] = sent
         self.runs[self.run]["attempts"].append(ticket)
+        self.runs[self.run]["made"].append((day, bool(retry)))
         return ticket
 
     def settle(self, ticket: int, usage) -> Fraction:
@@ -521,6 +555,8 @@ class Purse:
         known = self.dealt_with(name, STARTED)
         if not self.registered(known["kind"]):
             raise Refused("a development run of the stand in needs no permission")
+        if known["kind"] == "development" and self.selected is not None:
+            raise Refused(CLOSED)
         if self.latest[known["kind"], known["number"]] != name or known["allowed"]:
             raise Refused("this interruption has its permission already")
         cut = known["cut"] or {"cause": NOT_RECORDED, "last_known_day": known["day"], **known["since"]}

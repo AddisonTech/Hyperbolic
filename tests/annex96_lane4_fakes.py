@@ -34,6 +34,7 @@ CALLER = "lane4_caller.py"
 FILES = ("lane4.py", "lane4_advisor.py", CALLER, "lane4_entries.py", "lane4_input.py", "lane4_launcher.py",
          "lane4_pipes.py", "lane4_prompts.py", "lane4_recovery.py", "lane4_settings.py", "lane4_size.py",
          "lane4_spending.py", "lane4_stand_in.py", "tools/run_lane4.py")
+READ_WITH_GIT = entries.published  # patch_the_harness puts something else in its place
 OPEN = []  # the launchers of the tests so far
 
 
@@ -48,6 +49,7 @@ def patch_the_harness(monkeypatch):
     monkeypatch.setattr(harness.runner, "start", lambda *a, **k: (_ for _ in ()).throw(AssertionError("simulator")))
     monkeypatch.setattr(sp, "PAID", Path("no such folder") / "paid" / "ledger.jsonl")
     monkeypatch.setattr(sp.os, "fsync", lambda number: None)
+    monkeypatch.setattr(entries, "published", lambda: pytest.fail("a test looked at the real repository's origin/main"))
     monkeypatch.delenv("HYPERBOLIC_ANTHROPIC_KEY", raising=False)
     for name in ("connect", "connect_ex", "sendto"):
         monkeypatch.setattr(socket.socket, name, refuse_a_connection)
@@ -137,7 +139,10 @@ class Record:
     def __init__(self, monkeypatch, folder):
         self.path = Path(folder) / "PREREG.md"
         self.path.write_bytes(b"# A made up record\n")
+        self.pushed = None  # what origin/main is recorded to have, or None: everything that is in the file by now
         monkeypatch.setattr(entries, "PREREG", self.path)
+        monkeypatch.setattr(entries, "published",
+                            lambda: self.path.read_bytes() if self.pushed is None else self.pushed)
 
     def add(self, heading, **said):
         """An entry with a line for everything that is said. Underscores in a name stand for spaces."""
