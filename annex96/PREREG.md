@@ -1072,3 +1072,147 @@ The ledger is cumulative. Its earlier 1,604 bytes are unchanged at the front, an
 #### What this entry does not change
 
 Lanes 1, 2, 3 and 5, the design entry, the winning rule, the margin, the spending gate and February's protections.
+
+### 2026-12-30: Lane 4, clarification of what the caller returns
+
+The design entry of 2026-12-29 says the caller "returns only the reply and the usage the provider reports". The caller also returns three observations. None of them changes a rule.
+
+- **The stop reason:** as the provider gives it, or null.
+- **The HTTP status:** the status of the response as an integer, or null when there was no response.
+- **The kind of failure:** one word from a fixed list, or null when nothing failed.
+  - The provider's own error types: `invalid_request_error`, `authentication_error`, `billing_error`, `permission_error`, `not_found_error`, `conflict_error`, `request_too_large`, `rate_limit_error`, `api_error`, `timeout_error` and `overloaded_error`.
+  - The caller's own words: `no_response_timeout`, `connection_failed`, `tls_failed`, `unreadable_response` and `other`.
+  - A provider error type outside the eleven listed above is `other`, even if it matches a word reserved for the caller.
+
+The caller returns only the reply, the reported usage and these three observations. No provider error message, raw response body, header or request identifier leaves the caller.
+
+All three are recorded in the advisor's log. Each run reports the number of attempts whose stop reason is `max_tokens`. A retry counts as an attempt of its own.
+
+The rules under "Output" alone decide whether a reply is valid. A valid reply at the output limit counts. An invalid or missing reply follows the registered retry and fallback like any other, with the one exception under "A development run that cannot reach the model" in the amendment below.
+
+Why:
+
+- With this model, thinking counts toward the output limit. The stop reason shows which attempts reached it.
+- The amendment below lets a development run be started again after a fault that kept it from reaching the model, once the fault is identified. Without the status and the kind of failure, every fault looks the same.
+
+The caller was built with the stop reason on 2026-12-30, before this entry was committed. The other two are not built yet. No lane 4 model call has been made.
+
+### 2026-12-30: Amendment 2, lane 4's spending, time limit and runs that are cut off
+
+Written before any lane 4 model call and before February is opened. It changes the input limit, how the 75 dollars are enforced, when the reserve is released, and what happens to a run that is cut off. Every earlier rule holds wherever this entry does not change it.
+
+#### Model and settings
+
+- The identifier is `claude-opus-5-6`, as planned.
+- The prices checked on 2026-12-30 are 4 dollars per million tokens in and 20 dollars per million tokens out.
+- Thinking is adaptive and always on. The request sets effort to `medium` and `max_tokens` to 2800. The output limit holds the thinking and the reply together, and the reported output tokens are counted once.
+- The full prompt is sent as the system prompt and the input block as one user message, with API version `2023-06-01`. No tools, no streaming, no prompt caching and no temperature are asked for.
+- Neither the caller nor its HTTP package retries a request.
+
+The identifier, the settings and the prices are confirmed again before the first paid attempt. A change that is needed is written here, dated, before that attempt. The identifier, the inference settings, the prompts and the limits are fixed at the first development attempt, an attempt of a run that is later cut off included. They are the same in both months. A change that would break the registered accounting or the comparison stops all paid calls until a dated entry reviews it.
+
+The provider's pages checked on 2026-12-30: the [model overview](https://platform.claude.com/docs/en/models/overview), the [pricing](https://platform.claude.com/docs/en/about-claude/pricing), the [token counting](https://platform.claude.com/docs/en/build-with-claude/token-counting) and the [errors](https://platform.claude.com/docs/en/api/errors).
+
+#### Spending and the input limit
+
+The budget stays 75 dollars for all of lane 4: development, measurement, failed attempts and runs that are cut off, in both months.
+
+The design entry calls this a hard cap on all lane 4 model calls and requires an enforced limit on tokens in. Neither can be enforced as written. The request has no setting that enforces this experiment's input token limit. The provider documents no guaranteed bound from the counted bytes to billable input tokens. This entry replaces them with a limit in bytes and a check in the ledger before every attempt. **What the provider charges can be more than 75 dollars if the assumption below is wrong.** No limit at the provider and no comparison with the provider's bills is part of this.
+
+- **The input limit.** The run counts the bytes of the exact prompt and input block together, in UTF-8. Above 13,000 it refuses the attempt before a charge is written down or a caller is started. The caller checks the lengths again before it sends. A refusal is logged and branch 1 holds for the rest of the run.
+- **The assumption.** For the reservation only, at most one billable input token is assumed for every counted byte. The provider does not guarantee this. Its token counting gives estimates, and no token counting call is made.
+- **The reservation.** (13,000 x 4 + 2,800 x 20) / 1,000,000 = 0.108 dollars for one attempt. That is under 75 / 664 dollars.
+  - One development round of five prompts and all six measurement runs are at most 664 attempts with retries, or 71.712 dollars reserved, before any restart.
+  - Both development rounds and all measurement runs could be 974 attempts, or 105.192 dollars at that rate. The second round is made only if it can be afforded.
+- **The check before every attempt.** What is already charged, plus 0.108 dollars for this attempt, plus the reserve for the measurement attempts still to come, is at most 75 dollars. The reserve and the release of unused retries are as in the design entry, with the two marks below. A development run starts only if all its 62 possible attempts fit with the reserve. The same checks apply on every restart. No restart resets what was spent.
+- **Settling.** The reservation is written down before the request goes out. It is settled from the reported tokens: input, cache creation input and cache read input summed once at the input price, and output at the output price. With no usable usage report the full reservation stays charged. This is careful accounting under the assumption. It does not show what was billed.
+- **A crash before settling** leaves the reservation charged. An overrun in that attempt can stay unseen. A ledger that cannot be read, or whose last line is not whole, is refused. All earlier records are kept.
+
+If 2,800 tokens are not enough for the thinking and the reply, some replies may be cut off before they are complete. Invalid replies follow the registered retry and fallback. The number of attempts that reached the output limit is reported for every run.
+
+#### Tripwire
+
+A settled charge above 0.108 dollars, or reported input tokens above the counted bytes, trips the ledger. The full charge is written down even where it is above the reservation. A ledger that is opened again works the trip out from the same settling record.
+
+- A valid reply of the attempt that tripped counts for its day. If that reply is invalid, no further paid attempt is made and branch 1 holds.
+- Every later decision of the run uses branch 1. The first refused attempt, if one was due, and every later decision without a call are logged.
+- No run begins while the trip stands.
+
+Only a separate command clears the trip. The ledger records the date of the trip and the attempts. Clearing needs a dated entry here, published after the trip and dated on or after its day, that names the attempts, says what was found and gives the reason to go on. The ledger records that entry and those attempts. Clearing removes no charge and does not get past the budget check.
+
+#### The size of the prompts
+
+- Each full prompt is at most 2,500 bytes in UTF-8: the shared part, the guidance and everything between them. That leaves 10,500 bytes for the input block.
+- Before the first paid call this record holds all five full texts, the hashes of the shared part, of each guidance and of each full text, and the analysis of the input block's size.
+- The analysis uses made up boundary cases, with no exercise data and no simulator. It covers the longest history, all 25 homes listed where a line can list them, the widths of the numbers and what the serialization adds. It says which figure is a shown upper bound and which is only the largest case tried.
+- If that bound plus the longest prompt is above 13,000 bytes, the prompts are shortened before they are fixed, or the open risk is written here before going on. The refusal at run time stays in every case.
+
+#### The time limit
+
+- The run uses a clock that only goes forward. The 120 seconds of an attempt begin immediately before the run attempts its first write to the launcher, even if no byte gets through. They include the transfer through the pipes, the start of the caller and the arrival of the whole reply.
+- The run's receiving thread stamps a reply when its last byte has arrived, before it is queued. A reply for the attempt at hand that arrived at or before the limit is in time, even if it is handled later. A later one does not count. Part of a reply is not a reply.
+- Every retry has 120 seconds of its own.
+- **On a timeout** the caller is ended, and the launcher confirms to the run that it is gone before another attempt is made. The run allows 10 seconds from declaring the timeout to receive confirmation for that same attempt. Those 10 seconds include sending the cancellation and are separate from the 120.
+- **The run stops** if the request cannot be written within the limit, if the confirmation does not come, or if it cannot be shown that the caller is gone. No further attempt is made while that is open. The evidence is kept.
+- A run that stops this way is a run cut off before its first mark, and the rules for that below decide. The stop alone does not allow a restart. It takes precedence over the first-decision exception below, even if it occurs on the retry.
+- A reply is never used for another attempt than its own.
+
+#### Two marks for a run
+
+Every interruption is recorded: the cause, the run, what its attempts were charged and what evidence is left. The original logs stay as they are. A file that replaces one, or a record of a recovery, can be told apart from the original.
+
+1. **`decisions_finished`** is written only when the last scheduled decision is made and its record is safely on disk. The run leaves the measurement reserve at this mark. Until then a measurement run that is cut off stays in the reserve in full.
+2. **`run_complete`** is written only when both logs are closed and checked, both hashes are recorded, and the recorded code commit and the clean tree have been checked again. If that check fails, the mark is not written and the difference is reported.
+
+#### A run that is cut off
+
+**Between the marks.** The run can be finished only by a recovery without the model. The model is never asked to decide a day again.
+
+- The recorded branches and fallbacks are applied with the original code and settings.
+- It counts only with exactly one record for every scheduled decision, in order, the same hash for every input block built again, and every whole hourly row that survived identical to the recovered one.
+- The run's identity, its prompt hash and its code version are checked. A broken last line is kept as evidence.
+- The recovery is written apart from the original. The ledger and the report record its link to the original run, the hashes and how the checks came out.
+- A recovery that passes counts once. One that fails loses the run, and nothing replaces it.
+- A stop by hand between the marks never allows a new paid run. In development and in January measurement it still needs the same recovery, since every decision is already made.
+- In February a recovery is made only after a documented crash, under the registered rules of the scoring session. No other interruption in February allows a rerun.
+
+**Before the first mark.**
+
+- A documented crash of the process, loss of power or failure of the machine allows the same numbered run to be started again with the same configuration. The cause is written here before the restart.
+- The evidence and the charges of the run that was cut off are kept. What it produced is not used for selection or measurement.
+- This holds for development and for measurement.
+- A stop by hand, by accident or on purpose, gives no right to a restart. An interruption that cannot be explained is not taken to be a crash.
+- No run that finished is made again because of its result.
+
+#### A development run that cannot reach the model
+
+This is one narrow exception to the ordinary fallback, in development only. It does not widen February's crash rule and gives a measurement run no further attempts.
+
+- If the first scheduled call of a development run and its retry were both made, and each returned neither a reply nor a usable usage report, the run stops before either mark. Both charges and all evidence are kept.
+- A refusal to make an attempt does not count as one. A reply, an invalid one included, or a usable usage report on either attempt rules the exception out.
+- The two attempts alone do not show the cause. The run is started again only after a dated entry here names a fault in the infrastructure or the configuration and what corrected it. It keeps its run number and the fixed settings. Nothing restarts by itself.
+- If no such cause can be shown, the round is incomplete.
+- Missing replies in measurement follow the registered retry and fallback.
+
+#### Order, selection and incomplete results
+
+- Development runs are made in the registered order. Each is settled, complete or recovered, before the next begins.
+- If a development run is lost, is stopped by hand before its first mark or cannot be started again under these rules, development stops. Rules 4 and 5 under "Selection" apply: an incomplete first round gives no selected prompt and no lane 4 measurement, and an incomplete second round leaves the selection to the complete first round. What there is of the second round is reported apart.
+- Before January measurement this record holds the selected prompt's number and the SHA-256 of its full text, the model and settings, the final implementation commit and the results of the proofs. Every measurement run needs both that number and that hash.
+- All complete measurement runs are counted. With fewer than three that qualify in either month, lane 4's comparison is reported as inconclusive. Without the January spread lane 4 does not go on to February. No other run takes a missing one's place, and the January spread is not estimated from fewer than three.
+
+#### What rests on the code and not on the operating system
+
+- Paid runs are made on Windows only, where the system ends every process the launcher started when the launcher ends.
+- The caller and the simulation run under the same account. What separates them is their interfaces and the reviewed code. No firewall and no sandbox of the operating system is claimed.
+
+#### Due before the first paid call
+
+- The amended rules are tested offline, and the registered stand in proof is run again from the reviewed implementation commit. The launcher, the caller, the test results and the proof are recorded here. All of this is still to come.
+- What runs from `distutils-precedence.pth` and `pywin32.pth` when the caller is started with `-I -B` is looked at and recorded. So are the source of the pinned certificates and the four headers the HTTP package adds: `Host`, `Content-Length`, `Accept-Encoding` and `User-Agent`.
+- The real caller is started offline with the real interpreter and flags, only what the system needs in its environment, no key and no input. It has to end with exit code 2 and nothing on its standard output or its error output. This checks the start and the imports only. Before January the refusal can come before the input is read. The connection to the provider stays unchecked.
+- The made up caller of the tests takes no key or a made up one only. It refuses any other value without printing it, and uses a fixed marker to show that error output is thrown away.
+
+#### What this entry does not change
+
+February's one session and its protections, the addendum due before February, the winning rule, the permitted branches, the spending gate, the date of the first paid call, and lanes 1, 2, 3 and 5.
