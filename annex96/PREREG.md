@@ -1216,3 +1216,36 @@ This is one narrow exception to the ordinary fallback, in development only. It d
 #### What this entry does not change
 
 February's one session and its protections, the addendum due before February, the winning rule, the permitted branches, the spending gate, the date of the first paid call, and lanes 1, 2, 3 and 5.
+
+### 2026-12-30: Lane 4, clarification of the checks under Amendment 2
+
+Written before the first paid attempt in lane 4. The stand in has its own ledger. Its development runs remain outside the rules on order and restarts.
+
+#### The end of development and the selected prompt
+
+The first measurement run entered in the ledger closes development, even if that run is cut off before its first mark. No development run can begin or be started again after that. The order of the two rounds and rules 4 and 5 under "Selection" still apply.
+
+Before January measurement the selected prompt's number and the SHA-256 of its full text are recorded here. Every measurement run is checked against both. The ledger also keeps the pair from the start of the first measurement run, even if it is cut off. Every later measurement run in either month, a restart included, must match that pair. A different pair is refused. A ledger in which measurement runs disagree on either part is refused when read.
+
+#### The entry that clears a trip
+
+The entry must pass the checks under "Tripwire" and appear in full, with the same heading and text, in this file at the locally recorded `origin/main`. Line endings alone do not count as a difference. If this cannot be checked, the trip stands. The check uses no network connection. The local record can be out of date, so the check says only what that record shows.
+
+#### Recovery between the two marks
+
+The check for one record of each scheduled decision includes these checks, through the last day even if no hourly row survives after its decision.
+
+- **The attempts and the ledger.** For the original run, the calls and retries in the advisor's log match the attempts in the ledger one for one, in order, by day and by whether each was a call or a retry. A refusal is logged separately and has no attempt in the ledger.
+- **The decision and the attempts.** The day, step and input hash on each attempt match those on the day's decision. Each recorded reply is checked again under "Output". A retry can follow only a call without a valid reply. Without a fallback, the last attempt of the day must have a valid reply and the decision must use its branch. With a fallback, no attempt that day may have a valid reply and the decision must use branch 1. The registered reasons for a fallback still apply, including days without a call after a refusal.
+
+A disagreement fails the recovery. The original evidence and charges are kept. No model call is made.
+
+#### Confirmation after a timeout
+
+Once the run begins sending `GIVE_UP`, it waits for `GONE` for that same attempt, even if it then finds a reply stamped in time. It holds that reply and passes it on for the ordinary validity check only if confirmation arrives within the original 10 seconds from declaring the timeout. Sending the cancellation is part of those 10 seconds. Finding the reply does not start the clock again. A late reply never counts.
+
+If the caller is confirmed gone in time and there was no timely reply, the ordinary timeout rule applies. If the launcher reports `NOT_GONE` for that attempt or confirmation does not arrive in time, the run stops under "The time limit" in Amendment 2. No further attempt is made.
+
+#### What this entry does not change
+
+The rules for selecting a prompt, the limits on time and spending, the validity of a reply, the rules for retries, fallbacks and restarts, the scoring and the protections for February.
