@@ -1474,3 +1474,117 @@ Each time the ledger's earlier bytes were an exact prefix of the later ones.
 #### What this entry does not change
 
 The registered guidance, the permitted branches, the output, the inputs, the limits on time and spending, the rules for retries, fallbacks, restarts and selection, the date of the first paid call, the scoring, lanes 1, 2, 3 and 5, and the protections for February.
+
+### 2026-12-30: Lane 4, the final implementation commit, its tests and proof, and the confirmed model settings and prices
+
+Written before the first paid attempt in lane 4. No prompt is selected and no model has been called. This is the entry that the one before it lists as due before the first paid development run. It records the final implementation commit and its code hash, a test that failed on GitHub with its cause and its correction, the test results, the proof, the offline start of the real caller, and the model identifier, the inference settings and the prices as read again on the provider's pages. It also records three limits that stay, one printed figure that needs explaining, and what no code checks.
+
+#### The final implementation commit
+
+**The commits since the entry before this one.** All are on `origin/main`, which is at `863c8e15f2b767a7324e2578e4c9ddbb40ef5fbd`.
+
+| Commit | What it holds |
+|---|---|
+| `65ad5c02b821fad3f189247fd92cc6b1e03da20e` | the entry with the five prompt texts, the input size and what was built |
+| `333bfd7b07e5fd3f6b39d38342f4ea29d29b2584` | the six prompt texts in `lane4_prompts.py` and the recovery checks on logged replies |
+| `863c8e15f2b767a7324e2578e4c9ddbb40ef5fbd` | one end of a caller at a time in the launcher, with its tests |
+
+- **The final implementation commit is `863c8e15f2b767a7324e2578e4c9ddbb40ef5fbd`.** Its `code_sha256` is `ea1d2f4e00094332b60b2fcfe08f291e31b9befdf39c20d8de67821ce7af577c`. At `333bfd7` it was `9c5d8a3dda507a68b89e43b4ab63a8744682c717523aea334e2ad1437937e606`. The launcher is one of the files the code hash covers, so the hash changed with it.
+- **The prompt texts.** At `863c8e1` each of the eleven hashes printed by `run_lane4.py prompts` equals the table of the entry before this one, and `lane4_prompts.all_sha256()` returns `7663b7d6b6a8efc4182b955aa0b95403670e91ea81889a9f2fd453ab64b49e4f`. No prompt is selected.
+- **This entry.** The commit that adds it changes `annex96/PREREG.md` and nothing else. That file is not among the files the code hash covers, so `code_sha256` stays as above. This is checked after the commit and before it is pushed.
+
+#### A test that failed on GitHub, its cause and the correction
+
+- **What failed.** On GitHub, run 52819806250 at `333bfd7`, one test failed on Python 3.12: `test_when_the_run_ends_unexpectedly_its_caller_and_the_launcher_end[by itself]` in `tests/test_annex96_lane4_launcher.py`, with "waited in vain until every process is gone". On Python 3.10 the same test passed in the same run. On the machine of the paid runs all tests had passed at that commit. Neither the test nor the launcher was changed by `65ad5c0` or `333bfd7`.
+- **The cause.** `Callers.end()` could be entered by two threads at once. When the run ends, the launcher's serving thread and its main thread both end the caller. The thread that came first took the caller out of its place before it ended it. The other then found none and returned. If that was the main thread, the launcher's process could end before the caller had been ended. On Windows the job ends the caller with the launcher. On other systems the caller lived on. For the same reason, an attempt that was given up while the launcher was closing could be answered with `GONE` before its caller had ended.
+- **How it was shown.** On Linux, on a copy of the launcher with a pause of half a second between taking the caller and ending it, the test failed in 3 of 6 runs and a caller was left each time. The fault was reproduced a second time, independently, with a made up process.
+- **The correction, `863c8e1`.** `Callers` has a second lock, `ending`, held from the start of `end()` to its finish. `lock` is taken inside it and never the other way round. `start()` and `wait()` do not take `ending`. A thread that comes to end a caller while another is at it waits, and then goes by what is true by then. `CONFIRMATION` and the time a kill is waited for are unchanged. Nothing else in the launcher changed but two descriptions.
+- **Its tests.** 24 tests were added. They use made up processes and depend neither on timing nor on the system. With the correction taken out, 20 of them fail. With the lock let go after the kill and before the wait, the 5 that are held in the wait fail. With the same pause as above and the correction in place, the test that failed on GitHub passed 6 of 6 times on Linux and no caller was left.
+- **What was at risk.** The fault could leave a caller running or let the launcher confirm too soon that it was gone. On Windows, where the paid runs are made, the job ends the caller when the launcher exits. That does not establish that the caller had ended when `GONE` was sent. No paid call had been made, so no paid result was affected.
+
+#### The test results
+
+| Where | Commit | Result |
+|---|---|---|
+| The machine of the paid runs, Python 3.9.13, all tests of the exercise in one invocation | `333bfd7` | 1,096 passed |
+| The same | `863c8e1` | 1,120 passed |
+| GitHub, run 52819806250, Python 3.10 | `333bfd7` | 1,568 passed, 15 skipped |
+| GitHub, run 52819806250, Python 3.12 | `333bfd7` | 1 failed, 1,567 passed, 15 skipped |
+| GitHub, run 52833359510, Python 3.10 | `863c8e1` | 1,592 passed, 15 skipped |
+| GitHub, run 52833359510, Python 3.12 | `863c8e1` | 1,592 passed, 15 skipped |
+
+At `863c8e1` the repository check `scripts/check_repo.py` passed on the machine of the paid runs and in both test jobs on GitHub. The other jobs of run 52833359510 and the Pages run 52833357262 passed.
+
+#### The proof
+
+The registered stand in proof was run once from `863c8e1` on a clean tree, through the launcher, and passed. The hourly log equals lane 3's official January log under the official first line, SHA-256 `7e403127ed30e354f0691eac429d76e00da6ec618f1ef9a5a01223f52961f297`, and no field differs. There were 31 scheduled decisions, 31 calls, 31 valid replies, no retry and no fallback. The stand in's costs are simulated. It had passed the same way from `333bfd7`.
+
+| Proof from | Hourly log | Advisor's log | Stand in ledger after it |
+|---|---|---|---|
+| `333bfd7` | `3e8398d138bae029a6a07258cbd25aea210251003831c5721c52f567f5033a9f` | `9c265ff12a0517756a33fa0a959a5e7b53ca8f62d586dda0d9873182a14280c1` | 40,584 bytes, `b5dbf9d19945aa9b86b972a34e0626e0b2ec068d0abf56850b8b4540a5f5bd95` |
+| `863c8e1` | `ebf715a4a44a5ba035dc34eb8e76424b513dd152722aa1a5646ff7f1cdfe6e46` | `5ff40906ea3fcc79deee64bbf7d995f14eb20e8954c32b583a267aea0e166ee0` | 49,303 bytes, `85951f3577c37b30b9b4e1cec9eaa6f046e59bf42772476cd997d1323cc17480` |
+
+Each time the ledger's earlier bytes were an exact prefix of the later ones. The hourly logs differ from each other in their first line only, which is each run's own.
+
+#### The offline start of the real caller
+
+It was made once at `333bfd7` and once at `863c8e1`, each time as registered: the launcher's own command, an environment that held `SYSTEMROOT` and nothing else, and the null device as standard input.
+
+| At | Exit code | Standard output | Error output | Seconds |
+|---|---|---|---|---|
+| `333bfd7` | 2 | 0 bytes | 0 bytes | 0.20 |
+| `863c8e1` | 2 | 0 bytes | 0 bytes | 0.25 |
+
+This checks the start and the imports. What else it can show before 2027 is under "Three limits that stay".
+
+#### The model identifier, the inference settings and the prices
+
+They were read again on the provider's pages on 2026-12-30. Nothing differs from Amendment 2 and no change is needed.
+
+| What | Registered | On the provider's pages |
+|---|---|---|
+| Identifier | `claude-opus-5-6` | The identifier has no date. It fixes the model weights and configuration. Changes to routing or sampling can still affect behavior. The release date was 2026-12-21. The provider lists the model as active and gives 2027-12-21 as the earliest retirement date. |
+| Price in | 4 dollars per million tokens | 4 dollars per million input tokens |
+| Price out | 20 dollars per million tokens | 20 dollars per million output tokens. Thinking is paid for as output tokens. |
+| Other prices | none | The whole context window is at the standard price. Inference in the United States only costs 1.1 times as much and has to be asked for. A fast mode and a batch mode have prices of their own and have to be asked for. The request asks for none of them. |
+| Effort | `medium`, sent as `output_config.effort` | The field is `output_config.effort`. The model takes `low`, `medium`, `high`, `xhigh` and `max`, and `medium` is also what it uses when none is sent. |
+| Thinking | adaptive and always on, and the request says nothing about it | Adaptive and always on for this model. It cannot be turned off, and a request that tries is refused. |
+| Output limit | `max_tokens` 2800 for the thinking and the reply together | `max_tokens` is a hard limit on the thinking and the reply together. |
+| What comes back | the text blocks joined, every other block left out | By default the text of the thinking is left out of the response. A thinking block without text can stand ahead of the answer. |
+| API version | `2023-06-01` | The version in the pages' examples. |
+
+**The request, as built.** Its body has five fields and no other: `model`, `max_tokens`, `output_config` with `effort`, `system` with the full prompt, and `messages` with the input block as one user message. It asks for no tools, no streaming, no prompt caching, no temperature and nothing about thinking.
+
+**What the provider adds.** The API adds a short note about the model's writing speed to the system prompt, even if no system prompt is sent. No request setting removes it. The note takes up space in the context window. The provider says it does not bill for the note's text. The note is outside the prompt and input block whose bytes we count. The ledger uses the reported input tokens as returned, with no adjustment for the note. The registered assumption and the tripwire are unchanged.
+
+On 2026-12-30 the checks covered the [model overview](https://platform.claude.com/docs/en/models/overview), the [page of the model](https://platform.claude.com/docs/en/models/opus-5-6/overview) and [what is new in it](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6), the [model identifiers](https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions), the [release notes](https://platform.claude.com/docs/en/release-notes/overview) and [retirement dates](https://platform.claude.com/docs/en/about-claude/model-deprecations), the [pricing](https://platform.claude.com/docs/en/about-claude/pricing), the [effort](https://platform.claude.com/docs/en/build-with-claude/effort) and the [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking).
+
+**What the pages cannot confirm.** The provider requires 30 days of data retention for this model unless the organization qualifies to use it with zero data retention. A request to the Claude API that fails this requirement receives HTTP 400. Other faults can give the same status. The account's eligibility, retention setting, credit, rate limits and key were not checked for this entry. No request was sent to check them.
+
+**If the first decision fails.** Under "A development run that cannot reach the model" in Amendment 2, the first scheduled call and its retry must both have been made and each must have returned neither a reply nor a usable usage report. When both attempts meet those conditions, the run stops before either mark and both charges and all evidence are kept. A refusal to make an attempt does not count. A restart requires a dated entry identifying the infrastructure or configuration fault and what corrected it. HTTP 400 alone does not identify the fault. If no such cause can be shown, the round is incomplete.
+
+#### Three limits that stay
+
+None of them changes a rule. The Windows job provides a final safeguard when the launcher exits.
+
+1. **Ctrl+C at two moments.** If Ctrl+C reaches the launcher's main thread inside `end()`, after it has taken the caller out of its place and before the kill is sent, the caller loses its place and a later `close()` finds none to end. A concurrent `give_up()` can then send `GONE` before the caller has ended. If it reaches `launch()` just after the serving thread was started and before the `try`, `close()` is not called. Both need Ctrl+C at one exact moment, and at the second the run has only just been started. They are not the fault corrected above and were left as they are. What stopping a run by hand means for that run is registered already and is not changed.
+2. **Ends that overlap.** If an end fails, a thread that waited for it makes its own attempt on the same caller. Each attempt waits at most 10 seconds for the system, so two ends that overlap can take about 20 seconds in all. The run's own limit of 10 seconds for the confirmation is the run's. It is unchanged, and the launcher cannot make it longer. A run that gets no confirmation within it stops, as registered.
+3. **The offline start before 2027.** The caller refuses on the date first, before it reads its input and before it looks for a key. So until 2027-01-01 the offline start shows that the caller starts, that its imports work and that it refuses, and it does not reach the checks of the input or the key. Those are covered by the offline tests, in which the date and the connection are replaced. The connection to the provider stays unchecked until the first paid attempt.
+
+#### The figure that `input_size` prints
+
+`run_lane4.py input_size` prints 15,497 under `bound_plus_the_longest_prompt_bytes`. That is the shown upper bound of 12,997 bytes plus 2,500, the limit for a full prompt, and not plus the longest prompt there is. The entry before this one gives 14,585, which is 12,997 plus the 1,588 bytes of the longest of the five prompts. Both say the same thing: it is not shown that every attempt fits. The registered risk and the refusal at run time are unchanged. The command is left as it is, because changing it would change the code hash, and the name of its field is explained here instead.
+
+#### What no code checks
+
+- With the six texts in place a paid development run is no longer refused for a missing text, and from 2027-01-01 on it is no longer refused for the date.
+- The launcher requires Windows for paid runs. The run checks the tree, the pinned packages and the prompt number for each development run. The ledger checks run order and holds the combined prompt hash fixed from the first paid development attempt. Measurement also requires the selected prompt number and hash. The comparison of the initial texts with the hashes in this record is made in review. The paid command does not read that table to check the texts.
+- No code checks that this entry exists, that it was reviewed or that it was pushed. That is procedure and not code: this entry is reviewed, committed and pushed, and `code_sha256` is found unchanged, before the first paid development run is started. That run is started from a clean tree at a commit that holds this entry.
+
+#### The first round of development
+
+It is planned with the one code hash above. Each run records its actual commit and code hash. The registered restart rules still apply. Before selection the hashes of all first round runs are compared and any difference is explained here.
+
+#### What this entry does not change
+
+The six prompt texts, the registered guidance, the permitted branches, the output, the inputs, the model identifier, the inference settings, the prices used in the ledger, the limits on time and spending, the rules for retries, fallbacks, restarts and selection, the date of the first paid call, the scoring, lanes 1, 2, 3 and 5, and the protections for February.
